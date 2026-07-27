@@ -1,6 +1,46 @@
 # Latest Changelog
 
-> Updated on 2026-07-12
+> Updated on 2026-07-27
+
+## 终端中文乱码根治（2026-07-27）
+
+此前前端终端编码默认 GB2312，而运行在 JDK 18+（JEP 400）上的 MC 服务器实际输出 UTF-8，导致中文全部显示为 `���`；同时 stdin 固定以 UTF-8 写入，输入输出编码不对称，游戏内 `say 你好` 也会乱码。
+
+- **后端 `server-manager.js`**：
+  - 新增 `ENCODING_JVM_ARGS`：启动 MC 时自动注入 `-Dfile.encoding=UTF-8`、`-Dstdout.encoding=UTF-8`、`-Dstderr.encoding=UTF-8`、`-Dsun.jnu.encoding=UTF-8` 等 6 个 JVM 参数，钉死 Java 端编码；用户 jvmArgs 中已自行指定 encoding 参数时不注入（用户配置优先）。
+  - 修复 `setEncoding()` bug：服务器未运行时切换编码此前会静默丢弃，现在始终保存选择，下次启动生效。
+  - `sendCommand()` 的 stdin 写入改用 `iconv.encode(..., this.encoding)`，输入输出编码对称，中文命令（如 `say 你好世界`）在游戏内与控制台均正常显示。
+- **前端 `App.jsx`**：终端默认编码 `gb2312` → `utf-8`（与 JDK 18+ 默认一致）。
+
+## 侧栏可拖拽调宽（2026-07-27）
+
+- 侧栏（aside）与主内容之间新增拖拽手柄（`role="separator"`），可拖动调整宽度。
+- 宽度限制 200px–480px，拖松手后持久化到 `localStorage`（`easymc-sidebar-width`），刷新保持。
+- 双击手柄恢复默认 288px；拖拽期间禁用文本选择。
+
+## API 设置中心与 emoji 头像（2026-07-27）
+
+- **新增 `components/settings/ApiSettingsModal.jsx`**（152 行）：API 设置弹窗，背景高斯模糊（`backdrop-blur-md`），右下角保存按钮，右上角关闭/点击背景关闭。
+  - 头像选择区：30 个精选 emoji 网格 + 当前头像预览 + 随机换一个按钮。
+  - AI 设置区：AI Base URL、AI Model、API Key（密码框，留空不修改），从 Server Basic Setup 页迁移而来。
+- **新增 `constants/avatars.js`**：emoji 候选列表与 `randomAvatarEmoji()` 随机选取。
+- **侧栏**：主题切换按钮右侧新增同尺寸（56×56）圆形按钮，显示当前头像 emoji，点击打开 API 设置中心。
+- **聊天界面**：用户消息气泡右侧显示 emoji 头像（`ChatMessage` / `AgentChatPage` 新增 `avatarEmoji` prop）。
+- **`components/setup/BasicSetupPage.jsx`**：移除 AI Base URL / AI Model / API Key 三个字段（已迁入弹窗）。
+- **后端**：
+  - `server/config.js` 新增 `ui.avatarEmoji`（默认空串，空表示客户端随机）。
+  - `POST /config` 支持 `ui.avatarEmoji` 合并保存，持久化到 `config.local.json`。
+
+## 全局字体替换：Roboto → Google Sans Flex（2026-07-27）
+
+- **新增 `client/public/fonts/GoogleSansFlex-Variable.ttf`**：可变字体（GRAD/ROND/opsz/slnt/wdth/wght 六轴），单文件覆盖 100–900 全部字重。
+- **新增 `client/public/fonts/OFL.txt`**：SIL Open Font License 1.1 许可证（随字体分发要求保留）。
+- **`styles/index.css`**：4 个 Roboto @font-face 替换为 2 个 Google Sans Flex @font-face（normal + italic，`truetype-variations` 格式），全局 font-family 更新。
+- **`tailwind.config.js`**：`fontFamily.sans` 首选改为 Google Sans Flex。
+- **删除**：4 个旧 Roboto ttf 文件。
+- 终端/代码的等宽字体（JetBrains Mono 栈）保持不变。
+
+---
 
 ## App.jsx 拆分重构
 

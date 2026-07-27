@@ -57,6 +57,12 @@ module.exports = {
     player: '',
   },
 
+  ui: {
+    // User avatar emoji shown in the sidebar button and chat bubbles.
+    // Empty means "pick a random one on the client".
+    avatarEmoji: '',
+  },
+
   deploy: {
     preferredMirror: 'auto',
     downloadTimeout: 30000,

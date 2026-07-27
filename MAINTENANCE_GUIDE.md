@@ -1,7 +1,7 @@
 # EasyMC Server Agent — 项目维护指南
 
 > 本文档面向项目的二次开发与长期维护，逐文件给出架构定位、已知风险与改进建议。
-> 生成时间：2026-07-09｜上次维护更新：2026-07-12
+> 生成时间：2026-07-09｜上次维护更新：2026-07-27
 
 ---
 
@@ -73,11 +73,12 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
  **`terminal:encoding` Socket 事件**：新增终端编码切换支持。前端 emit `terminal:encoding` 后，调用 `serverManager.setEncoding(encoding)`，成功后重发 `terminal:history`。iconv-lite 解码流在 `server-manager.js` 中重建。
 - **`app.get('*')` 通配路由**：将所有非 `/api` 请求交给前端 SPA。需确保新增加的静态资源路径（如字体）在 `express.static` 之前注册。当前顺序正确。
 
-### `server/config.js`（85 行）
+### `server/config.js`（92 行）
 
 **职责**：默认配置定义，用户通过 `config.local.json` 覆盖。
 
 **维护建议**：
+- **`ui.avatarEmoji`**（2026-07-27 新增）：用户 emoji 头像，用于侧栏 API 设置按钮和聊天消息气泡。默认空串表示客户端随机选取；通过 `POST /config` 的 `ui` 分支保存。
 - **`agent.ingameMemoryDir`** 支持相对路径和绝对路径。`IngameMemoryStore` 构造函数通过 `path.isAbsolute()` 判断：绝对路径直接使用，相对路径则拼接 `serverDir`。`server-manager.js` 和 `api.js` 中通过 `path.relative` 做了转换，确保一致性。
 - **`agent.whisperMaxResponseLength`** 控制 whisper 模式下回复最大长度（默认 128）。与 `maxResponseLength`（默认 30）分开配置，避免记忆内容被截断。
 - **`java.versionMap` 格式脆弱**：使用字符串范围如 `'1.20.5-1.21.11'` 作为 key，但 `JavaManager` 中的 `MC_JAVA_MAP` 使用函数式 `test` 做版本比较。两处定义可能不同步。建议统一为一处定义。
@@ -156,17 +157,20 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ## 后端：Manager 层（业务管理器）
 
-### `server/managers/server-manager.js`（331 行）
+### `server/managers/server-manager.js`（353 行）
 
 **职责**：管理 Minecraft 服务器进程的启动、停止、重启、状态跟踪、stdin 通信。启动时自动部署内置插件和检测世界替换。支持终端编码热切换（iconv-lite）。
 
 **维护建议**：
+- **`ENCODING_JVM_ARGS`（2026-07-27 新增）**：启动 MC 时自动注入 `-Dfile.encoding=UTF-8`、`-Dstdout.encoding=UTF-8`、`-Dstderr.encoding=UTF-8`、`-Dsun.jnu.encoding=UTF-8` 等 6 个 JVM 参数，钉死 Java 端编码为 UTF-8（与 JDK 18+ JEP 400 默认一致），根治此前 GB2312 解码 UTF-8 字节流导致的中文乱码。用户 `jvmArgs` 中已含 `*-encoding=*` 参数时不注入（用户配置优先）。
+- **`sendCommand()` stdin 编码对称（2026-07-27 修复）**：stdin 写入改用 `iconv.encode(command, this.encoding)`，此前固定以 UTF-8 写入而输出解码可切 GBK，导致中文命令乱码。
+- **`setEncoding()` 未运行时保存选择（2026-07-27 修复）**：此前 `!this.process` 时静默丢弃新编码，现在始终保存 `this.encoding`，下次启动生效。
 - **构造函数 4 个参数**：`config, javaManager, terminalManager, pluginAutoDeployer`。最后一个为可选参数（默认 null），向后兼容。但如果未来继续添加可选依赖，参数列表会变得冗长。建议改为 options 对象模式：`constructor(config, managers)`。
 - **`archiveMemoryIfWorldReplaced` 每次启动都执行**：即使世界没有被替换，也会实例化 `IngameMemoryStore` 并调用 `ensureStructure()` 和 `isWorldReplaced()`。开销很小（几个文件 stat），但日志中不会留下"未检测到替换"的信息，调试时可加 verbose 日志。
 - **`stop()` 的 Promise + 事件监听**：当前实现通过 `proc.on('exit', onExit)` 等待退出，避免了轮询。但 `proc.on('exit')` 在 `start()` 中已注册了一个 handler，此处再注册一个。Node.js 支持多 listener，可以工作，但调试时需注意。
 - **`restart()` 固定等 2 秒**：等待端口释放。在大内存服务器上 stop 后端口释放可能更慢。建议改为轮询端口可用性。
 - **`_setupTerminalStreams()` 提取方法**：iconv-lite 解码流 + readline 接口封装为独立方法，供 `start()` 和 `setEncoding()` 复用。每次切换编码时关闭旧 reader、重建新流。
-- **`setEncoding(encoding)` 热切换**：返回 boolean 表示是否实际变更。`index.js` 中 Socket handler 据此决定是否重发 terminal history。
+- **`setEncoding(encoding)` 热切换**：返回 boolean 表示是否重建了解码流（进程未运行时仅保存选择、返回 false）。`index.js` 中 Socket handler 据此决定是否重发 terminal history。注意：历史缓冲里存的是已按旧编码解码的字符串，切换编码后旧乱码不可逆。
 - **`archiveMemoryIfWorldReplaced` 处理 skipped**：`archiveOldMemory()` 返回 `{ skipped: true }` 时不再输出 undefined 路径，改为静默日志。
 
 ### `server/managers/plugin-auto-deployer.js`（59 行）
@@ -396,11 +400,12 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ## 后端：REST API 路由
 
-### `server/routes/api.js`（350 行）
+### `server/routes/api.js`（354 行）
 
 **职责**：Express REST API 路由，提供配置管理、服务器状态、Java 检测、工作区文件列表、Agent 工具/提示词管理、下载搜索/安装、游戏内记忆归档等接口。
 
 **维护建议**：
+- **`POST /config` 的 `ui` 分支（2026-07-27 新增）**：支持保存 `ui.avatarEmoji`（emoji 头像）。`config.ui` 不存在时自动创建。
 - **`POST /config` 直接修改内存中的 config 对象**：修改后调用 `agentCore.reinit()` 使新配置生效。但其他 Manager（如 `serverManager`、`terminalManager`）持有的 config 引用是否共享同一对象？如果 `loadConfig()` 返回的是 deepMerge 的新对象，各 Manager 可能持有不同副本。需确认——在 `index.js` 中，config 对象被传给所有 Manager，它们持有同一引用，所以 `api.js` 修改 `config.ai.apiKey` 会被所有 Manager 看到。可以工作。
 - **`POST /config` 写入 `config.local.json`**：`JSON.stringify(config, null, 2)` 序列化整个 config 对象。但 config 对象可能被运行时添加了额外属性（如 `mc.version`、`mc.coreType` 在 deploy 时添加）。这些动态属性也会被写入文件，可能导致配置文件膨胀。
 - **API Key 安全处理**：`GET /config` 返回 `apiKey: '***'`（已配置）或 `''`（未配置）。`POST /config` 只在 `apiKey !== '***' && apiKey !== ''` 时更新。设计正确，防止了前端回传掩盖的 key。
@@ -415,12 +420,14 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ### 前端：React SPA
 
-### `client/src/App.jsx`（595 行）
+### `client/src/App.jsx`（715 行）
 
 **职责**：应用主组件（shell），管理 Socket.IO 状态中枢、sidebar 导航、页面路由。所有页面组件已提取到独立文件，通过 props-down 模式接收数据。
 
 **维护建议**：
-- **已从 2838 行拆分至 595 行**：6 个页面域（Chat/Console/Download/Resource/Setup/Agent）均已独立。App.jsx 保留的是 App 层级固有职责——state 中枢、Socket 事件总注册、sidebar JSX、页面路由。
+- **已从 2838 行拆分**：6 个页面域（Chat/Console/Download/Resource/Setup/Agent）均已独立。App.jsx 保留的是 App 层级固有职责——state 中枢、Socket 事件总注册、sidebar JSX、页面路由。
+- **侧栏可拖拽调宽（2026-07-27 新增）**：aside 与 main 之间的分隔手柄（`role="separator"`）通过 `startSidebarDrag` 实现 pointer 拖拽，宽度限制 200–480px，持久化到 `localStorage`（`easymc-sidebar-width`），双击复位 288px。aside 宽度由 `sidebarWidth` state 以内联 style 控制（不再使用 `w-72`）。
+- **API 设置中心入口（2026-07-27 新增）**：主题切换按钮右侧的圆形 emoji 按钮打开 `ApiSettingsModal`。`avatarEmoji` state 从 `GET /config` 的 `ui.avatarEmoji` 加载（空则随机），`saveApiSettings()` 把 AI 三项 + 头像一起 POST 到 `/config`。
 - **状态管理**：App 组件持有所有核心状态（serverStatus、terminalLines、chatSessions 等）并通过 props 分发给子组件。自定义 Hook（`useDownloadQueue`、`useAgentStream`）已提取到 `hooks/` 目录。
 - **Socket 事件监听**：master useEffect 在单处注册 15+ 事件监听器。虽然事件量大，但集中管理避免了遗漏清理。
 - **`terminalEncoding` 同步**：useEffect 监听 `terminalEncoding` 状态变化，emit `terminal:encoding` 到后端触发 iconv-lite 解码流重建。
@@ -462,30 +469,31 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 **职责**：下载资源装饰器、格式化辅助函数、模糊搜索算法。从 App.jsx 中提取的纯函数。
 
-### `client/src/constants/app.js`
+### `client/src/constants/`
 
-**职责**：全局常量定义（`DOWNLOAD_TYPES`、`DOWNLOAD_SOURCE_OPTIONS`、`DOWNLOAD_RESOURCES`、`WELCOME_MESSAGES` 等）。从 App.jsx 中提取。
+**文件**：`app.js`（全局常量：`DOWNLOAD_TYPES`、`DOWNLOAD_SOURCE_OPTIONS`、`WELCOME_MESSAGES` 等）、`avatars.js`（2026-07-27 新增：emoji 头像候选列表 `AVATAR_EMOJIS` 与 `randomAvatarEmoji()`）。
 
 ### `client/src/components/` 目录结构
 
-已按功能域拆分为 7 个子目录：
+已按功能域拆分为 8 个子目录：
 
 | 目录 | 包含组件 | 职责 |
 |---|---|---|
 | `agent/` | AgentStreamPage | Agent 实时活动流 |
-| `chat/` | ChatPage | AI 聊天界面与会话管理 |
-| `console/` | ConsolePage | 服务器终端、控制、状态面板 |
+| `chat/` | AgentChatPage, ChatMessage, ChatComposer, ChatInput, ToolActivityMessage, TypingBubble, buildChatItems | AI 聊天界面与会话管理；用户消息气泡显示 emoji 头像（`avatarEmoji` prop） |
+| `console/` | ServerConsolePage, ConsoleLine, InfoTile, ServerActionButton | 服务器终端、控制、状态面板 |
 | `download/` | DownloadCenterPage, DownloadDetailsPanel, DownloadFilterButton, DownloadResultItem, DetailStat, ResourceIcon, SourceBadge | 下载中心（搜索、筛选、文件详情、安装） |
 | `resource/` | ResourcePage, ResourceCard | Mods/Plugins 资源管理列表 |
-| `setup/` | BasicSetupPage | 服务器基础设置（核心、Java、游戏模式、AI 配置） |
-| `ui/` | PageShell | 通用页面壳组件 |
+| `settings/` | ApiSettingsModal | API 设置中心弹窗（2026-07-27 新增）：emoji 头像选择 + AI Base URL/Model/API Key，高斯模糊背景，右下角保存 |
+| `setup/` | BasicSetupPage, SetupRow, ToggleSwitch | 服务器基础设置（核心、Java、游戏模式等；AI 配置已迁入 settings/） |
+| `ui/` | PageShell, Avatar, SidebarControls | 通用页面壳与侧栏控件 |
 
 ### `client/src/styles/index.css`
 
 **职责**：全局样式，Tailwind CSS 入口。
 
 **维护建议**：
-- 建议检查是否使用了 `@tailwind base` 完整重置，可能与自定义样式冲突。
+- **字体（2026-07-27 更换）**：全站 sans 字体已从 Roboto 换为 Google Sans Flex 可变字体（`public/fonts/GoogleSansFlex-Variable.ttf`，六轴可变，单文件覆盖 100–900 字重），通过 `truetype-variations` @font-face 注册（normal + italic）。SIL OFL 1.1 许可证文本随字体存放在 `public/fonts/OFL.txt`（OFL 要求分发时附带）。终端/代码仍使用等宽字体栈（JetBrains Mono → Consolas fallback）。
 - 前端同时使用了 `mc-*` 前缀的自定义颜色和 `md-*` 前缀的 Material Design 颜色。建议统一颜色系统。
 
 ---
@@ -497,7 +505,7 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 **职责**：用户本地配置，覆盖默认值。
 
 **维护建议**：
-- **包含明文 API Key**：`"apiKey": "sk-..."` 直接存储。虽然是本地文件，但如果不小心提交到 Git 会泄露。`.gitignore` 应包含此文件（需确认）。
+- **包含明文 API Key**：`"apiKey": "sk-..."` 直接存储。虽然是本地文件，但如果不小心提交到 Git 会泄露。`.gitignore` 已包含此文件（已确认）。
 
 ### `package.json`
 
@@ -562,17 +570,18 @@ chat-monitor.js:
 
 ### 3. 前端组件拆分（已完成）
 
-`App.jsx` 已从 2838 行拆分至 595 行，6 个页面域已提取到独立目录。当前结构：
+`App.jsx` 已从 2838 行拆分（当前 715 行，含侧栏拖拽与 API 设置中心入口逻辑），页面域已提取到独立目录。当前结构：
 - `components/agent/` → AgentStreamPage
-- `components/chat/` → ChatPage
-- `components/console/` → ConsolePage
+- `components/chat/` → AgentChatPage + 6 个子组件/工具
+- `components/console/` → ServerConsolePage + 3 个子组件
 - `components/download/` → DownloadCenterPage + 6 个子组件
 - `components/resource/` → ResourcePage + ResourceCard
-- `components/setup/` → BasicSetupPage
-- `components/ui/` → PageShell
+- `components/settings/` → ApiSettingsModal（2026-07-27 新增）
+- `components/setup/` → BasicSetupPage + SetupRow + ToggleSwitch
+- `components/ui/` → PageShell + Avatar + SidebarControls
 - `hooks/` → useSocket, useDownloadQueue, useAgentStream
 - `utils/` → download, format, fuzzySearch
-- `constants/` → app.js
+- `constants/` → app.js, avatars.js
 
 App.jsx 保留 App 层级的固有职责（state 中枢、Socket 总注册、sidebar、路由）。
 

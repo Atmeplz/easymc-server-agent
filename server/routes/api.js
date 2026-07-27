@@ -77,6 +77,10 @@ module.exports = function ({
           config.java.customPath = updates.mc.javaPath;
         }
       }
+      if (updates.ui) {
+        if (!config.ui) config.ui = {};
+        if (updates.ui.avatarEmoji !== undefined) config.ui.avatarEmoji = String(updates.ui.avatarEmoji);
+      }
 
       // Persist to config.local.json.
       const localPath = path.join(process.cwd(), 'config.local.json');

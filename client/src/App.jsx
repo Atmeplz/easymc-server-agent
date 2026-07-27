@@ -28,12 +28,18 @@ import { parseJvmMemory } from './utils/format.js';
 import { resourceCountLabel } from './utils/download.js';
 import { WELCOME_MESSAGES } from './constants/app.js';
 import { SidebarLabel, SidebarButton, ThemeToggleButton, ConsoleStatusText } from './components/ui/SidebarControls.jsx';
+import ApiSettingsModal from './components/settings/ApiSettingsModal.jsx';
+import { randomAvatarEmoji } from './constants/avatars.js';
 import AgentChatPage from './components/chat/AgentChatPage.jsx';
 import ServerConsolePage from './components/console/ServerConsolePage.jsx';
 import ResourcePage from './components/resource/ResourcePage.jsx';
 import BasicSetupPage from './components/setup/BasicSetupPage.jsx';
 import DownloadCenterPage from './components/download/DownloadCenterPage.jsx';
 
+
+const SIDEBAR_MIN_WIDTH = 200;
+const SIDEBAR_MAX_WIDTH = 480;
+const SIDEBAR_DEFAULT_WIDTH = 288; // w-72
 
 export default function App() {
   const { connected, emit, on } = useSocket();
@@ -44,6 +50,40 @@ export default function App() {
     return window.localStorage.getItem('easymc-theme') === 'dark' ? 'dark' : 'light';
   });
   const [sessions, setSessions] = useState([]);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    if (typeof window === 'undefined') return SIDEBAR_DEFAULT_WIDTH;
+    const saved = Number(window.localStorage.getItem('easymc-sidebar-width'));
+    return Number.isFinite(saved)
+      ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, saved))
+      : SIDEBAR_DEFAULT_WIDTH;
+  });
+  const sidebarDragRef = useRef(null);
+
+  const startSidebarDrag = useCallback(event => {
+    event.preventDefault();
+    sidebarDragRef.current = { startX: event.clientX, startWidth: sidebarWidth };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = e => {
+      if (!sidebarDragRef.current) return;
+      const next = sidebarDragRef.current.startWidth + (e.clientX - sidebarDragRef.current.startX);
+      setSidebarWidth(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, next)));
+    };
+    const onUp = () => {
+      sidebarDragRef.current = null;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setSidebarWidth(w => {
+        window.localStorage.setItem('easymc-sidebar-width', String(w));
+        return w;
+      });
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, [sidebarWidth]);
   const [activeSession, setActiveSession] = useState(null);
   const [chatInput, setChatInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -82,9 +122,14 @@ export default function App() {
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupNotice, setSetupNotice] = useState('');
 
+  const [avatarEmoji, setAvatarEmoji] = useState(() => randomAvatarEmoji());
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
+  const [apiSettingsSaving, setApiSettingsSaving] = useState(false);
+  const [apiSettingsNotice, setApiSettingsNotice] = useState('');
+
   const [agentTools, setAgentTools] = useState([]);
   const [agentPrompts, setAgentPrompts] = useState(null);
-  const [terminalEncoding, setTerminalEncoding] = useState('gb2312');
+  const [terminalEncoding, setTerminalEncoding] = useState('utf-8');
 
   const currentWelcome = WELCOME_MESSAGES[welcomeIndex];
 
@@ -301,6 +346,7 @@ export default function App() {
         jvmMemory: parseJvmMemory(cfg.mc?.jvmArgs) || prev.jvmMemory,
         javaPath: cfg.java?.customPath || prev.javaPath || '',
       }));
+      if (cfg.ui?.avatarEmoji) setAvatarEmoji(cfg.ui.avatarEmoji);
     } catch (err) {
       setSetupNotice(`加载设置失败: ${err.message}`);
     }
@@ -366,6 +412,40 @@ export default function App() {
     }
   };
 
+  const saveApiSettings = async (draft) => {
+    setApiSettingsSaving(true);
+    setApiSettingsNotice('');
+    try {
+      const payload = {
+        ai: {
+          baseUrl: draft.baseUrl,
+          model: draft.model,
+        },
+        ui: {
+          avatarEmoji: draft.avatarEmoji,
+        },
+      };
+      if (draft.apiKey.trim()) payload.ai.apiKey = draft.apiKey.trim();
+
+      const result = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).then(res => res.json());
+
+      if (!result.success) throw new Error(result.error || '配置保存失败');
+
+      setConfigForm(prev => ({ ...prev, baseUrl: draft.baseUrl, model: draft.model, apiKey: '' }));
+      setAvatarEmoji(draft.avatarEmoji);
+      setApiSettingsNotice('已保存');
+      setTimeout(() => setApiSettingsOpen(false), 800);
+    } catch (err) {
+      setApiSettingsNotice(err.message);
+    } finally {
+      setApiSettingsSaving(false);
+    }
+  };
+
   const isRunning = serverStatus === 'running';
   const isBusy = serverStatus === 'starting' || serverStatus === 'stopping';
   const latestConsoleLine = terminalLines.length
@@ -375,7 +455,10 @@ export default function App() {
   return (
     <div className="h-screen overflow-hidden bg-md-bg text-md-onPrimaryContainer">
       <div className="flex h-full gap-4 p-4">
-        <aside className="w-72 shrink-0 rounded-[28px] bg-md-surface shadow-[0_4px_16px_rgba(62,0,30,0.10)] dark:shadow-[0_4px_18px_rgba(0,0,0,0.30)] flex flex-col p-4 gap-4 overflow-hidden">
+        <aside
+          className="shrink-0 rounded-[28px] bg-md-surface shadow-[0_4px_16px_rgba(62,0,30,0.10)] dark:shadow-[0_4px_18px_rgba(0,0,0,0.30)] flex flex-col p-4 gap-4 overflow-hidden"
+          style={{ width: sidebarWidth }}
+        >
           <div className="rounded-full bg-md-surfaceVariant/60 p-1 flex relative">
             <div
               className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full bg-md-primaryContainer duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
@@ -474,7 +557,17 @@ export default function App() {
             </nav>
           )}
 
-          <ThemeToggleButton theme={theme} onToggle={() => setTheme(current => (current === 'dark' ? 'light' : 'dark'))} />
+          <div className="flex items-center gap-3">
+            <ThemeToggleButton theme={theme} onToggle={() => setTheme(current => (current === 'dark' ? 'light' : 'dark'))} />
+            <button
+              onClick={() => { setApiSettingsNotice(''); setApiSettingsOpen(true); }}
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-md-primaryContainer text-md-onPrimaryContainer shadow-sm transition hover:scale-[1.03] hover:shadow-md focus:outline-none focus-visible:outline-none active:scale-95 text-[26px] leading-none"
+              title="API 设置中心"
+              aria-label="API 设置中心"
+            >
+              {avatarEmoji}
+            </button>
+          </div>
 
           <div className="rounded-[28px] bg-md-surfaceContainer/85 px-5 py-4 text-sm text-md-outline shadow-sm">
             <div className="flex items-center justify-between">
@@ -487,6 +580,21 @@ export default function App() {
             </div>
           </div>
         </aside>
+
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整侧栏宽度"
+          title="拖拽调整侧栏宽度，双击恢复默认"
+          onPointerDown={startSidebarDrag}
+          onDoubleClick={() => {
+            setSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+            window.localStorage.setItem('easymc-sidebar-width', String(SIDEBAR_DEFAULT_WIDTH));
+          }}
+          className="group relative w-2 -mx-3 shrink-0 cursor-col-resize select-none flex items-stretch justify-center"
+        >
+          <div className="w-0.5 my-6 rounded-full bg-md-outline/0 group-hover:bg-md-outline/40 group-active:bg-md-primary transition-colors" />
+        </div>
 
         <main className="flex-1 min-w-0 overflow-hidden">
           {page === 'agent-chat' && (
@@ -505,6 +613,7 @@ export default function App() {
               agentStopping={agentStopping}
               renameSession={renameSession}
               messagesEndRef={messagesEndRef}
+              avatarEmoji={avatarEmoji}
             />
           )}
 
@@ -582,6 +691,17 @@ export default function App() {
             />
           )}
         </main>
+
+        <ApiSettingsModal
+          open={apiSettingsOpen}
+          onClose={() => setApiSettingsOpen(false)}
+          baseUrl={configForm.baseUrl}
+          model={configForm.model}
+          avatarEmoji={avatarEmoji}
+          saving={apiSettingsSaving}
+          notice={apiSettingsNotice}
+          onSave={saveApiSettings}
+        />
       </div>
     </div>
   );

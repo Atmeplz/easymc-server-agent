@@ -3,18 +3,23 @@ import { AlertTriangle, Bot, CheckCircle, ChevronDown, Wrench } from 'lucide-rea
 import { formatTime } from '../../utils/format.js';
 import Avatar from '../ui/Avatar.jsx';
 
-export default function ChatMessage({ message, pendingConfirm, respondConfirm }) {
+export default function ChatMessage({ message, pendingConfirm, respondConfirm, avatarEmoji }) {
   const [toolExpanded, setToolExpanded] = useState(false);
 
   if (message.role === 'user') {
     return (
-      <div className="flex justify-end chat-message">
+      <div className="flex justify-end gap-3 chat-message">
         <div className="max-w-[72%]">
           <div className="bg-md-primary text-md-onPrimary px-5 py-3 rounded-[24px] rounded-tr-md text-sm leading-relaxed shadow-sm whitespace-pre-wrap">
             {message.content}
           </div>
           <p className="text-[10px] text-md-outline mt-1 text-right">{formatTime(message.timestamp)}</p>
         </div>
+        {avatarEmoji && (
+          <div className="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center bg-md-primaryContainer text-lg shadow-sm">
+            {avatarEmoji}
+          </div>
+        )}
       </div>
     );
   }

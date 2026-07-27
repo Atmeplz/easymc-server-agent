@@ -15,6 +15,17 @@ const IngameMemoryStore = require('../agent/ingame-memory-store');
 // Standard ANSI escape sequence regex.
 const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
+// JVM flags that pin the server's console I/O to UTF-8 regardless of the
+// OS locale or Java version, so the agent always knows what it is decoding.
+const ENCODING_JVM_ARGS = [
+  '-Dfile.encoding=UTF-8',
+  '-Dstdout.encoding=UTF-8',
+  '-Dstderr.encoding=UTF-8',
+  '-Dsun.jnu.encoding=UTF-8',
+  '-Dsun.stdout.encoding=UTF-8',
+  '-Dsun.stderr.encoding=UTF-8',
+];
+
 // Server-ready log markers for common Minecraft server implementations.
 const READY_MARKERS = ['Done (', 'For help, type', 'Loading complete!'];
 
@@ -64,8 +75,14 @@ class ServerManager {
     // Archive stale ingame memory if the world appears to have been replaced.
     this.archiveMemoryIfWorldReplaced();
 
+    // Inject UTF-8 encoding flags unless the user already pinned an encoding
+    // in their own jvmArgs (user config wins).
+    const userArgs = this.config.mc.jvmArgs || [];
+    const hasEncodingArg = userArgs.some(a =>
+      /^-D(file|stdout|stderr|sun\.jnu|sun\.stdout|sun\.stderr)\.encoding=/.test(a));
     const args = [
-      ...this.config.mc.jvmArgs,
+      ...(hasEncodingArg ? [] : ENCODING_JVM_ARGS),
+      ...userArgs,
       '-jar', this.config.mc.jarFile,
       'nogui',
     ];
@@ -135,9 +152,12 @@ class ServerManager {
    * Closes existing readline interfaces and recreates them with the new encoding.
    */
   setEncoding(encoding) {
-    if (this.encoding === encoding || !this.process) return false;
+    if (this.encoding === encoding) return false;
+    // Always remember the selection so it also applies to the next start;
+    // only rebuild the decoder streams when a process is live.
     this.encoding = encoding;
     console.log(`[ServerManager] Terminal encoding changed to ${encoding}`);
+    if (!this.process) return false;
 
     // Close existing readline interfaces.
     if (this._stdoutReader) this._stdoutReader.close();
@@ -259,7 +279,9 @@ class ServerManager {
     }
     // Prevent multi-command injection through embedded newlines.
     const safeCommand = String(command).replace(/[\r\n]/g, ' ');
-    this.process.stdin.write(safeCommand + '\n');
+    // Encode stdin with the same charset used for decoding stdout, so
+    // CJK commands like `say 你好` arrive intact on the server console.
+    this.process.stdin.write(iconv.encode(safeCommand + '\n', this.encoding));
     this.terminalManager.addOutput(`> ${safeCommand}`);
     return true;
   }

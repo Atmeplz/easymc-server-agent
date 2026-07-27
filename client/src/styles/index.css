@@ -4,32 +4,18 @@
 /* xterm.js styles */
 @import '@xterm/xterm/css/xterm.css';
 
-/* Roboto font (SIL OFL 1.1) */
+/* Google Sans Flex variable font (SIL OFL 1.1) — covers all weights */
 @font-face {
-  font-family: 'Roboto';
-  src: url('/fonts/Roboto-Regular.ttf') format('truetype');
-  font-weight: 400;
+  font-family: 'Google Sans Flex';
+  src: url('/fonts/GoogleSansFlex-Variable.ttf') format('truetype-variations');
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: 'Roboto';
-  src: url('/fonts/Roboto-Bold.ttf') format('truetype');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Roboto';
-  src: url('/fonts/Roboto-Italic.ttf') format('truetype');
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Roboto';
-  src: url('/fonts/Roboto-BoldItalic.ttf') format('truetype');
-  font-weight: 700;
+  font-family: 'Google Sans Flex';
+  src: url('/fonts/GoogleSansFlex-Variable.ttf') format('truetype-variations');
+  font-weight: 100 900;
   font-style: italic;
   font-display: swap;
 }
@@ -102,7 +88,7 @@ html, body, #root {
   overflow: hidden;
   background: rgb(var(--md-bg));
   color: rgb(var(--md-on-primary-container));
-  font-family: 'Roboto', system-ui, -apple-system, sans-serif;
+  font-family: 'Google Sans Flex', system-ui, -apple-system, sans-serif;
 }
 
 :focus-visible {

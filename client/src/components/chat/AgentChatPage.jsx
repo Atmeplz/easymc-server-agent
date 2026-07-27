@@ -21,6 +21,7 @@ export default function AgentChatPage({
   agentStopping,
   renameSession,
   messagesEndRef,
+  avatarEmoji,
 }) {
   const isEmpty = messages.length === 0;
   const chatItems = useMemo(() => buildChatItems(messages), [messages]);
@@ -105,7 +106,7 @@ export default function AgentChatPage({
                   activeToolCall={isTyping && item.id === lastChatItem?.id ? activeToolCall : null}
                 />
               ) : (
-                <ChatMessage key={item.message.id} message={item.message} pendingConfirm={pendingConfirm} respondConfirm={respondConfirm} />
+                <ChatMessage key={item.message.id} message={item.message} pendingConfirm={pendingConfirm} respondConfirm={respondConfirm} avatarEmoji={avatarEmoji} />
               )
             ))}
             {isTyping && !hasRunningToolGroup && <TypingBubble />}

@@ -242,25 +242,6 @@ export default function BasicSetupPage({ properties, setProperties, configForm, 
               value={configForm.jvmMemory}
               onChange={value => setConfigForm(prev => ({ ...prev, jvmMemory: value }))}
             />
-            <SetupRow
-              label="AI Base URL"
-              hint="OpenAI-compatible API 地址"
-              value={configForm.baseUrl}
-              onChange={value => setConfigForm(prev => ({ ...prev, baseUrl: value }))}
-            />
-            <SetupRow
-              label="AI Model"
-              hint="Agent 使用的模型名称"
-              value={configForm.model}
-              onChange={value => setConfigForm(prev => ({ ...prev, model: value }))}
-            />
-            <SetupRow
-              label="API Key"
-              hint="留空则不修改已保存的 Key"
-              value={configForm.apiKey}
-              type="password"
-              onChange={value => setConfigForm(prev => ({ ...prev, apiKey: value }))}
-            />
           </div>
         </section>
 
