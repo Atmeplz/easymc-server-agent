@@ -23,7 +23,7 @@ export default function AgentStreamPage({
     <section className="material-page h-full flex flex-col overflow-hidden">
       <div className="flex items-center justify-between pb-4">
         <div>
-          <h1 className="text-3xl font-medium text-md-primary">@agent Stream</h1>
+          <h1 className="text-3xl font-medium text-md-primary font-display">@agent Stream</h1>
           <p className="text-xs text-md-outline mt-1">
             {!connected
               ? 'Disconnected from server'

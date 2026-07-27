@@ -51,7 +51,7 @@ export default function AgentChatPage({
     <section className="material-page h-full flex flex-col overflow-hidden">
       {isEmpty ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6">
-          <h1 className="text-4xl md:text-5xl font-medium text-md-primary text-center mb-8">{welcomeMessage}</h1>
+          <h1 className="text-4xl md:text-5xl font-medium text-md-primary text-center mb-8 font-display">{welcomeMessage}</h1>
           <ChatComposer
             value={chatInput}
             onChange={setChatInput}
@@ -84,7 +84,7 @@ export default function AgentChatPage({
               ) : (
                 <button
                   onClick={() => setEditingTitle(true)}
-                  className="max-w-[24rem] truncate rounded-2xl px-1 py-1 text-left text-3xl font-medium text-md-primary hover:bg-md-surfaceVariant/40 focus:outline-none focus-visible:outline-none"
+                  className="max-w-[24rem] truncate rounded-2xl px-1 py-1 text-left text-3xl font-medium text-md-primary font-display hover:bg-md-surfaceVariant/40 focus:outline-none focus-visible:outline-none"
                   title="Rename chat"
                 >
                   {activeSession?.title || 'Chat'}
