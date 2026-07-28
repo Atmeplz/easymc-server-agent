@@ -523,14 +523,14 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 | 目录 | 包含组件 | 职责 |
 |---|---|---|
 | `agent/` | AgentStreamPage | Agent 实时活动流 |
-| `chat/` | AgentChatPage, ChatMessage, ChatComposer, ChatInput, ToolActivityMessage, TypingBubble, buildChatItems | AI 聊天界面与会话管理；用户消息气泡显示 emoji 头像（`avatarEmoji` prop） |
+| `chat/` | AgentChatPage, ChatMessage, ChatComposer, ChatInput, ToolActivityMessage, TypingBubble, buildChatItems | AI 聊天界面与会话管理；用户消息气泡显示 emoji 头像（`avatarEmoji` prop）；assistant 消息经 `MarkdownText` 渲染 Markdown（2026-07-28 起，react-markdown + remark-gfm，未启用 raw HTML） |
 | `console/` | ServerConsolePage, ConsoleLine, InfoTile, ServerActionButton | 服务器终端、控制、状态面板 |
 | `download/` | DownloadCenterPage, DownloadDetailsPanel, DownloadFilterButton, DownloadResultItem, DetailStat, ResourceIcon, SourceBadge | 下载中心（搜索、筛选、文件详情、安装） |
 | `resource/` | ResourcePage, ResourceCard | Mods/Plugins 资源管理列表 |
 | `server/` | BackupPage, SchedulerPage | 备份管理、定时任务（2026-07-28 新增，均懒加载） |
 | `settings/` | ApiSettingsModal | API 设置中心弹窗（2026-07-27 新增）：emoji 头像选择 + AI Base URL/Model/API Key，高斯模糊背景，右下角保存 |
 | `setup/` | BasicSetupPage, SetupRow, ToggleSwitch | 服务器基础设置（核心、Java、游戏模式等；AI 配置已迁入 settings/） |
-| `ui/` | PageShell, Avatar, SidebarControls, ErrorBoundary | 通用页面壳、侧栏控件与全局错误边界 |
+| `ui/` | PageShell, Avatar, SidebarControls, ErrorBoundary, MarkdownText | 通用页面壳、侧栏控件、错误边界与 Markdown 渲染 |
 
 ### `client/src/styles/index.css`
 

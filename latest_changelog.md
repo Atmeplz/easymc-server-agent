@@ -2,6 +2,17 @@
 
 > Updated on 2026-07-28
 
+## Agent 回复 Markdown 渲染（2026-07-28）
+
+此前聊天气泡按纯文本渲染，Agent 回复中的 `**粗体**`、表格、列表以原始标记裸露。
+
+- **新增 `client/src/components/ui/MarkdownText.jsx`**：基于 `react-markdown` + `remark-gfm`（GFM 表格支持）。全部元素按 Material You 主题定制样式：粗体/标题/列表/行内代码（灰底圆角）/代码块（终端深色块）/表格（边框 + 表头底色）/引用/链接（主题色 + `target="_blank"` + `rel="noopener"`）。未启用 raw HTML，Agent 输出渲染安全。
+- **应用范围**：`ChatMessage` 的 assistant 气泡、`AgentStreamPage` 的游戏内 @agent 回复。用户自己的消息保持纯文本，避免输入被误解析。
+- **包体积影响**：主 bundle 240KB → 401KB（gzip 124KB），react-markdown 随首屏加载；聊天是核心界面，可接受。
+- 新增依赖：`react-markdown@^10`、`remark-gfm@^4`。
+
+---
+
 ## 备份管理与定时任务（2026-07-28）
 
 ### 备份管理（Server 侧栏新增 Backups 页）

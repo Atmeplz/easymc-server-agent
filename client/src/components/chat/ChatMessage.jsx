@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Bot, CheckCircle, ChevronDown, Wrench } from 'lucide-react';
 import { formatTime } from '../../utils/format.js';
 import Avatar from '../ui/Avatar.jsx';
+import MarkdownText from '../ui/MarkdownText.jsx';
 
 export default function ChatMessage({ message, pendingConfirm, respondConfirm, avatarEmoji }) {
   const [toolExpanded, setToolExpanded] = useState(false);
@@ -84,8 +85,8 @@ export default function ChatMessage({ message, pendingConfirm, respondConfirm, a
     <div className="flex gap-3 chat-message">
       <Avatar className="bg-md-primaryContainer" icon={Bot} />
       <div className="max-w-[72%]">
-        <div className="bg-md-surfaceContainer border border-md-surfaceVariant px-5 py-3 rounded-[24px] rounded-tl-md text-sm leading-relaxed text-md-onPrimaryContainer shadow-sm whitespace-pre-wrap">
-          {message.content}
+        <div className="bg-md-surfaceContainer border border-md-surfaceVariant px-5 py-3 rounded-[24px] rounded-tl-md text-sm leading-relaxed text-md-onPrimaryContainer shadow-sm">
+          <MarkdownText content={message.content} />
         </div>
         <p className="text-[10px] text-md-outline mt-1">{formatTime(message.timestamp)}</p>
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Bot, Radio } from 'lucide-react';
 import { formatTime } from '../../utils/format.js';
 import Avatar from '../ui/Avatar.jsx';
+import MarkdownText from '../ui/MarkdownText.jsx';
 
 export default function AgentStreamPage({
   messages,
@@ -85,9 +86,9 @@ export default function AgentStreamPage({
               <div className="flex gap-3">
                 <Avatar className="bg-md-primaryContainer" icon={Bot} />
                 <div className="max-w-[72%]">
-                  <div className="bg-md-surfaceContainer border border-md-surfaceVariant px-5 py-3 rounded-[24px] rounded-tl-md text-sm leading-relaxed text-md-onPrimaryContainer shadow-sm whitespace-pre-wrap">
+                  <div className="bg-md-surfaceContainer border border-md-surfaceVariant px-5 py-3 rounded-[24px] rounded-tl-md text-sm leading-relaxed text-md-onPrimaryContainer shadow-sm">
                     <span className="font-bold text-md-primary">→ {msg.player}: </span>
-                    {msg.content}
+                    <MarkdownText content={msg.content} />
                   </div>
                   <p className="text-[10px] text-md-outline mt-1">{formatTime(msg.timestamp)}</p>
                 </div>
