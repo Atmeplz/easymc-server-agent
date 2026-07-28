@@ -1,6 +1,88 @@
 # Latest Changelog
 
-> Updated on 2026-07-27
+> Updated on 2026-07-28
+
+## 备份管理与定时任务（2026-07-28）
+
+### 备份管理（Server 侧栏新增 Backups 页）
+
+- **新增 `server/managers/backup-manager.js`**：世界备份生命周期管理。
+  - `list()`：读取 `<serverDir>/backups/`，新备份带 `meta.json`（名称/时间/大小/所属世界），老备份回退目录 mtime。
+  - `create()`：服务器运行时先 `save-all` 刷盘再复制；写 meta.json。
+  - `restore()`：安全设计——服务器运行中拒绝；恢复前先把当前世界挪为 `world-pre-restore-<时间戳>` 安全副本；备份名严格校验（`SAFE_NAME_REGEX` + 前缀检查）防路径穿越。
+  - `delete()`：同样校验后删除。
+- **REST API**：`GET/POST /api/backups`、`POST /api/backups/:name/restore`、`DELETE /api/backups/:name`。
+- **新增 `client/src/components/server/BackupPage.jsx`**（懒加载）：备份卡片列表、立即备份、恢复/删除二次确认弹窗；恢复按钮在服务器运行时禁用。
+
+### 定时任务（Server 侧栏新增 Tasks 页）
+
+- **新增 `server/managers/scheduler-manager.js`**：定时任务引擎。
+  - 三种任务：定时重启 / 定时备份 / 定时广播；两种计划：每 N 分钟（1–10080）/ 每天 HH:mm。
+  - 30 秒 tick 检查 `nextRunAt`；任务持久化到 `config.scheduler.tasks`（config.local.json）。
+  - 防惊吓设计：重启应用后错过的任务不补跑、只向前重排；服务器未运行时重启/广播自动 skip 并记录原因。
+  - 输入校验：类型、间隔范围、每日时间格式、广播消息必填且 ≤200 字。
+- **REST API**：`GET/POST /api/scheduler/tasks`、`POST /api/scheduler/tasks/:id/toggle`、`DELETE /api/scheduler/tasks/:id`。
+- **新增 `client/src/components/server/SchedulerPage.jsx`**（懒加载）：创建表单 + 任务卡片（下次/上次执行与结果、启用开关、删除）。
+- `config.js` 新增 `scheduler.tasks: []`；`app:shutdown` 时 `schedulerManager.destroy()`。
+
+### 测试
+
+- 新增 `server/__tests__/backup-scheduler.test.js`（12 用例）：备份路径穿越拦截、恢复安全副本、运行时拒绝恢复、任务输入校验、nextRunAt 计算、开关与删除。
+
+## 下载源扩展：Spiget / Hangar / CurseForge（2026-07-28）
+
+三个 DisabledAdapter 占位全部替换为真实实现，CurseForge 之外均免 API key。
+
+- **新增 `server/download/adapters/spiget-adapter.js`**（SpigotMC 插件，免 key）：
+  - 搜索 `/search/resources/{query}`，无关键词时按下载量浏览 `/resources?sort=-downloads`。
+  - 过滤 premium/external 资源（无法经 API 下载，避免死安装）。
+  - ⚠️ 下载必须用 `/download/proxy` 端点——普通 `/download` 302 到 spigotmc.org 后被 Cloudflare 403。
+  - 文件命名 `{插件名}-{版本}.jar`（避免 `1.5.jar` 撞名）。
+- **新增 `server/download/adapters/hangar-adapter.js`**（PaperMC Hangar 插件，免 key）：
+  - 搜索 `/api/v1/projects`，版本 `/projects/{slug}/versions`。
+  - 仅 Hangar CDN 直链可装（优选 PAPER 平台）；外部托管（如 GitHub 发布页）的版本自动跳过。
+  - fileInfo 带 sha256 与文件大小。
+- **新增 `server/download/adapters/curseforge-adapter.js`**（官方 API v1，需 key）：
+  - `enabled` 取决于 `download.curseForgeApiKey`，无 key 自动 off 并返回空结果。
+  - Minecraft gameId=432；classId 6=Mods / 5=Bukkit Plugins；跳过 distribution 受限（无 downloadUrl）的文件。
+- `download-service.js`：删除 `DisabledAdapter` 类（无消费者），注册三个新适配器。
+- 实测：聚合搜索 All+Plugins = Modrinth(20) + Spiget(16) + Hangar(20) 零错误；Spiget 端到端安装 jar 成功。
+
+## 功能性 bug 修复与结构优化（2026-07-28）
+
+### 第一批：功能 bug
+
+| 修复 | 说明 |
+|---|---|
+| jar 上传 10MB 限制 | `/api/server/core/jar` 单独挂 150MB json 解析器（注册在全局 10MB 之前），服务端 jar（40-60MB，base64 膨胀 33%）可正常上传 |
+| Forge 部署必然失败 | 官方发布的是 installer 而非服务端 jar。`deploy()` 开头 fail-fast 并给出指引（手动 --installServer 或改用 Fabric），不再静默部署不可启动的 jar |
+| deploy 不持久化 | 新增 `server/utils/config-store.js`（persistConfig 共用助手），deploy 成功后写入 config.local.json；api.js 两处重复写入同步收敛 |
+| 编码历史乱码误导 | 切换终端编码时插入提示 `[EasyMC] 终端编码已切换为 X，仅对新输出生效`（历史是旧编码解码的字符串，无法重解码） |
+
+### 第三批：结构优化
+
+- **`server/index.js` socket 事件拆分：685 → 247 行**。新建 `server/socket-handlers/` 七个域模块：terminal / server-control / java / agent-files / deploy / resources / chat，行为逐字保持不变。
+  - 拆分中修复隐藏 bug：`agent:upload_file` 引用的 `MAX_UPLOAD_BYTES` 此前被注释掉，每次上传必抛 ReferenceError（文件上传一直是坏的），已定义真实常量。
+  - 删除从未被调用的 `handle()` 死代码。
+- **download 并发控制落地**：`config.download.maxConcurrentDownloads`（默认 2）此前配置了但未生效；`DownloadService.install` 加信号量，超出的安装保持 queued。
+- **`DownloadCache` LRU + 不缓存失败**：200 条 LRU 淘汰；`wrap()` 缓存的 Promise reject 后立即驱逐，不再在整个 TTL 内反复返回同一个错误。
+- **`DownloadQueue` 上限**：100 条硬上限，优先淘汰最旧的 complete/error 项，活跃项永不淘汰。
+
+### 测试
+
+- 新增 `server/__tests__/download-cache.test.js`（7 用例）：TTL 过期、LRU 淘汰、in-flight Promise 复用、rejection 不缓存、队列上限与活跃项保护。
+
+## 代码质量强化（2026-07-28，commit c07c0c6）
+
+- **重复定义统一**：ANSI 正则提取至 `server/utils/ansi.js`；核心类型统一至 `server/sources/core-types.js`（deploy-manager 与 core-adapter 共用，文案不变）；删除死配置 `agent.blockedCommands` 与 `java.versionMap`（均无消费方）。
+- **修复两个真 bug**：
+  - `agent-core.js` 对 Set 误用 `.includes()`，玩家走 execute_mc_command 必抛 TypeError → 改用 `isBlacklisted()`。
+  - 🔴 提权漏洞：`isBlacklisted` 单词条目只做全串匹配，`op Steve` 绕过黑名单落入"未知命令 OP2+"分支 → 改为按词边界匹配（14 组用例验证）。
+- **删除死代码** `sources/mirror-detector.js`（104 行，仅实例化从未调用）。
+- **前端健壮性**：新增 `ErrorBoundary`（main.jsx 全局 + 页面级双层）；7 个非默认页面改 `React.lazy` 按需加载，主 bundle 287KB → 239KB。
+- **测试基建**：引入 Vitest（`npm test`），`server/__tests__/` 首批 30 用例（FileGuard 10 / 权限规则 11 / 环形缓冲 9）。
+
+---
 
 ## 终端中文乱码根治（2026-07-27）
 

@@ -61,6 +61,12 @@ module.exports = {
     avatarEmoji: '',
   },
 
+  scheduler: {
+    // Recurring tasks: restart / backup / broadcast.
+    // Managed by managers/scheduler-manager.js, editable from the UI.
+    tasks: [],
+  },
+
   deploy: {
     preferredMirror: 'auto',
     downloadTimeout: 30000,

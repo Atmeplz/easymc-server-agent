@@ -1,7 +1,7 @@
 # EasyMC Server Agent — 项目维护指南
 
 > 本文档面向项目的二次开发与长期维护，逐文件给出架构定位、已知风险与改进建议。
-> 生成时间：2026-07-09｜上次维护更新：2026-07-27
+> 生成时间：2026-07-09｜上次维护更新：2026-07-28
 
 ---
 
@@ -61,23 +61,27 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ## 后端：Express + Socket.IO 服务
 
-### `server/index.js`（677 行）
+### `server/index.js`（255 行，2026-07-28 从 685 行瘦身）
 
-**职责**：Express + Socket.IO 主入口，实例化所有 Manager，注册 Socket.IO 事件处理器，管理端口绑定。
+**职责**：Express + Socket.IO 主入口，实例化所有 Manager，注册初始状态推送与 Socket 域处理器注册，管理端口绑定。
 
 **维护建议**：
-- **Socket.IO 事件量巨大**：单文件内注册了 30+ 个 `socket.on()` 事件。随着功能增长，建议将 Socket 事件拆分到独立模块（如 `socket-handlers/chat.js`、`socket-handlers/deploy.js`），按功能域组织。当前结构在维护时容易遗漏事件清理。
-- **`activeChatRun` 闭包陷阱**：`chat:message` 处理器内部通过闭包捕获 `activeChatRun`，在 `onConfirm` 回调中通过 `activeChatRun === chatRun` 做身份检查。这套模式可工作但脆弱——如果未来支持多 Socket 并发聊天，`activeChatRun` 是 per-socket 变量，需要改为 per-session 跟踪。
-- **`deepMerge` 不处理数组**：`config.local.json` 中的数组（如 `jvmArgs`、`blockedCommands`）会被整体替换而非合并。这是当前设计意图（用户覆盖默认值），但需在文档中明确说明。
+- **Socket 事件已按域拆分**：所有 `socket.on()` 处理器迁至 `server/socket-handlers/`（terminal / server-control / java / agent-files / deploy / resources / chat 七个模块 + index.js 注册器）。index.js 只保留：初始状态推送（server:status / terminal:history / chat:sessions / download:queue）、chatMonitor 与 download queue 的事件转发、端口查找。新增事件请放入对应域模块。
+- **`handle()` 包装器已删除**：它定义了但从未被任何处理器使用（此前的维护记录有误）。各处理器自行 try/catch 并 emit 特定错误事件，前端依赖这些特定事件名，改动时注意兼容。
+- **`activeChatRun` 闭包陷阱**：`chat.js` 模块内 per-socket 闭包保存，在 `onConfirm` 回调中通过 `activeChatRun === chatRun` 做身份检查。这套模式可工作但脆弱——如果未来支持多 Socket 并发聊天，需要改为 per-session 跟踪。
+- **`deepMerge` 不处理数组**：`config.local.json` 中的数组（如 `jvmArgs`）会被整体替换而非合并。这是当前设计意图（用户覆盖默认值），但需在文档中明确说明。
 - **端口查找逻辑**：`findAvailablePort` 尝试 10 个端口，但只在启动时查找一次。如果运行中端口被占用（不太可能因为是本地），没有恢复机制。当前场景可接受。
- **`terminal:encoding` Socket 事件**：新增终端编码切换支持。前端 emit `terminal:encoding` 后，调用 `serverManager.setEncoding(encoding)`，成功后重发 `terminal:history`。iconv-lite 解码流在 `server-manager.js` 中重建。
+- **`terminal:encoding` Socket 事件**（已迁至 `socket-handlers/terminal.js`）：前端 emit 后调用 `serverManager.setEncoding(encoding)`，成功后向历史插入"[EasyMC] 终端编码已切换为 X，仅对新输出生效"提示并重发 `terminal:history`。注意历史是旧编码解码的字符串，无法重解码。
+- **`agent:upload_file` 曾坏的（2026-07-28 修复）**：`MAX_UPLOAD_BYTES` 常量此前被注释掉导致每次上传必抛 ReferenceError，拆分时在 `agent-files.js` 中定义了真实常量。
 - **`app.get('*')` 通配路由**：将所有非 `/api` 请求交给前端 SPA。需确保新增加的静态资源路径（如字体）在 `express.static` 之前注册。当前顺序正确。
+- **大体积 jar 上传（2026-07-28 修复）**：`/api/server/core/jar` 在全局 10MB json 解析器之前单独注册 150MB 解析器（body-parser 会跳过已解析的请求），服务端 jar（40-60MB，base64 膨胀 33%）可正常上传。
 
-### `server/config.js`（92 行）
+### `server/config.js`（91 行）
 
 **职责**：默认配置定义，用户通过 `config.local.json` 覆盖。
 
 **维护建议**：
+- **`scheduler.tasks`**（2026-07-28 新增）：定时任务列表（restart/backup/broadcast），由 `scheduler-manager.js` 管理与校验，UI 可编辑。
 - **`ui.avatarEmoji`**（2026-07-27 新增）：用户 emoji 头像，用于侧栏 API 设置按钮和聊天消息气泡。默认空串表示客户端随机选取；通过 `POST /config` 的 `ui` 分支保存。
 - **`agent.ingameMemoryDir`** 支持相对路径和绝对路径。`IngameMemoryStore` 构造函数通过 `path.isAbsolute()` 判断：绝对路径直接使用，相对路径则拼接 `serverDir`。`server-manager.js` 和 `api.js` 中通过 `path.relative` 做了转换，确保一致性。
 - **`agent.whisperMaxResponseLength`** 控制 whisper 模式下回复最大长度（默认 128）。与 `maxResponseLength`（默认 30）分开配置，避免记忆内容被截断。
@@ -203,16 +207,17 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 - **`downloadJre` 的解压**：Windows 用 `extract-zip`，Linux/macOS 用 `tar`。但 Adoptium 对 macOS 也可能返回 zip。建议根据 `Content-Type` 或文件头判断格式而非仅靠 OS。
 - **`getBundledJavaPath` 假设固定目录结构**：`jre-{version}/bin/java`。但 Adoptium 的 zip 解压后可能有一层嵌套目录（如 `jdk-21+35/bin/java`）。需要验证实际解压结构。
 
-### `server/managers/deploy-manager.js`（220 行）
+### `server/managers/deploy-manager.js`（229 行）
 
 **职责**：一键部署流程——Java 检查、核心下载、目录创建、EULA 写入、SHA1 校验。
 
 **维护建议**：
+- **Forge fail-fast（2026-07-28 新增）**：Forge 官方发布的是 installer 而非服务端 jar，`deploy()` 开头直接返回明确错误（建议手动 `--installServer` 或改用 Fabric），不再静默部署不可启动的 jar。未来如需支持：运行 installer 生成 libraries 布局后改造 server-manager 的启动方式（run.bat/@win_args.txt）。
+- **deploy 持久化（2026-07-28 修复）**：成功后通过 `utils/config-store.js` 的 `persistConfig` 写入 config.local.json（此前只改内存，重启丢失）；persist 失败不阻断部署。
 - **`deploy()` 缺少原子性**：如果下载成功但目录创建失败，已下载的 jar 不会被清理。建议用 try-catch 在失败时回滚（删除已下载的 jar）。
 - **`downloadCore` 的 SHA1 校验**：使用 `calculateSha1` 流式读取文件。实现正确。但 SHA256 校验只在 Paper 中有（来自 `paperScraper`），且 `deployManager` 只校验 SHA1。建议统一校验逻辑。
 - **`setupDirectory` 创建固定目录列表**：`['plugins', 'mods', 'config', 'world', 'logs']`。但 Vanilla 服务器不需要 `plugins` 或 `mods` 目录。建议根据核心类型决定创建哪些目录。
 - **`writeEula` 覆盖已有文件**：直接写 `eula=true\n`，不保留用户可能添加的注释。建议在文件已存在时不覆盖，或追加而非替换。
-- **`deploy` 不更新 `config.local.json`**：修改了 `this.config.mc.version` 和 `this.config.mc.coreType`，但没有持久化到文件。重启后配置丢失。建议在部署完成后调用保存逻辑。
 - **`isDeployed` 只检查 jar 存在**：不验证 jar 是否有效（可能是损坏的文件）。可以用 `CoreDetector` 做更深入的检查。
 
 ### `server/managers/plugin-manager.js`（137 行）
@@ -247,6 +252,25 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 - **无会话数量限制**：sessions 数组无限增长。建议加上最大会话数限制（如 100），自动删除最旧的。
 - **`titleFromMessage` 截断为 34 字符**：对中文消息可能截断在字中间（中文字符在 JS 中长度为 1，但显示宽度为 2）。建议按字节或显示宽度截断。
 - **消息无大小限制**：单条消息可以是任意长度。如果 AI 返回超长回复，会增大存储文件。建议限制单条消息的最大长度。
+
+### `server/managers/backup-manager.js`（167 行，2026-07-28 新增）
+
+**职责**：世界备份生命周期——列表、创建、恢复、删除。备份是 `<serverDir>/backups/` 下的目录副本，新备份带 `meta.json`。
+
+**维护建议**：
+- **恢复的安全设计**：服务器运行中拒绝恢复；恢复前把当前世界挪为 `world-pre-restore-<时间戳>` 安全副本。`SAFE_NAME_REGEX` + 路径前缀检查防路径穿越（有测试覆盖）。
+- **`_dirSize` 递归统计**：无 meta.json 的老备份在 `list()` 时实时计算大小，超大世界会慢（秒级）。如成为瓶颈，可给老备份补写 meta 或后台计算。
+- **同步文件操作**：`fs.cpSync`/`rmSync` 阻塞事件循环，大世界备份/恢复时所有 Socket 事件会短暂停顿。与 tools.js 的 `backup_world` 同源问题，后续可统一改异步。
+
+### `server/managers/scheduler-manager.js`（212 行，2026-07-28 新增）
+
+**职责**：定时任务引擎（restart/backup/broadcast），30 秒 tick 检查 `nextRunAt`，任务持久化到 `config.scheduler.tasks`。
+
+**维护建议**：
+- **错过的任务不补跑**：`start()` 时所有任务向前重排，避免启动应用立即触发重启等破坏性动作。这是刻意设计，改动前想清楚。
+- **tick 精度 30 秒**：`everyMinutes: 1` 的任务实际间隔 60–90 秒。如需更精准，缩小 TICK_MS 或改用 setTimeout 链。
+- **任务执行无锁但有 `_running` 防重入**：长任务（如大备份）跨越多个 tick 不会并发重入，安全。
+- **`computeNextRunAt` / `validateTaskInput` 已导出**：供测试直接使用，改动时同步更新 `__tests__/backup-scheduler.test.js`。
 
 ### `server/managers/core-detector.js`（205 行）
 
@@ -337,36 +361,35 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ## 后端：Download 层（下载服务与适配器）
 
-### `server/download/download-service.js`（251 行）
+### `server/download/download-service.js`（264 行）
 
-**职责**：下载服务核心，管理适配器注册、搜索聚合、安装流程、哈希校验。
+**职责**：下载服务核心，管理适配器注册、搜索聚合、安装流程、哈希校验、安装并发控制。
 
 **维护建议**：
-- **适配器注册模式好**：`register()` 方法允许动态注册适配器。`DisabledAdapter` 用于标记未配置的源（CurseForge、Hangar、Spiget），设计清晰。
+- **适配器注册模式好**：`register()` 方法允许动态注册适配器。现有五个真实适配器：Modrinth、Server Core、Spiget、Hangar、CurseForge（2026-07-28 起，DisabledAdapter 占位已全部移除）。
+- **安装并发控制（2026-07-28 落地）**：`maxConcurrentDownloads`（默认 2）通过信号量生效，超出的安装保持 queued 等待空位。此前配置存在但从未生效。
 - **`search` 用 `Promise.allSettled`**：好的设计，单个适配器失败不影响其他结果。
 - **`install` 的 `queueItem` 查找**：`this.queue.items.find(item => item.id === queueItem.id)` 在 success 和 error 分支都调用了。建议提取为局部变量。
 - **`safeFileName` 清理不够全面**：替换了 `<>:"/\|?*`，但没有处理路径遍历（`..`）。虽然 `path.basename` 已经提取了文件名部分，应该安全。
 - **`calculateHash` 流式读取**：正确的大文件哈希计算方式。
 - **`installJar` 的 SHA1 校验**：只在 `file.hashes?.sha1` 存在时校验。Modrinth 返回 sha1 和 sha512，但手动 URL 安装的插件/Mod 没有哈希信息。
 
-### `server/download/download-queue.js`（66 行）
+### `server/download/download-queue.js`（90 行）
 
 **职责**：下载队列管理，基于 EventEmitter。
 
 **维护建议**：
-- **队列无大小限制**：`items` 数组无限增长。`list()` 只返回前 50 个，但内部数组不清理。建议加最大队列大小或自动清理已完成项目。
-- **`clearCompleted` 只过滤 `status !== 'complete'`**：不过滤 `status === 'error'` 的项目。错误项目会一直留在队列中。
-- **无并发控制**：`config.download.maxConcurrentDownloads` 配置了但没有使用。当前所有安装请求是串行的（因为 UI 一次只触发一个），但后端没有强制限制。
+- **队列上限（2026-07-28 落地）**：100 条硬上限，`_trim()` 优先淘汰最旧的 complete/error 项，活跃项（queued/running）永不淘汰（有测试覆盖）。
+- **`clearCompleted` 只过滤 `status !== 'complete'`**：不过滤 `status === 'error'` 的项目。错误项目会一直留在队列中（上限兜底）。
 - **`update` 直接 mutate item**：`Object.assign(item, patch, { updatedAt: Date.now() })`。如果 patch 包含 `id` 或 `status` 等字段，会覆盖原有值。这可能是期望行为，但需注意。
 
-### `server/download/download-cache.js`（36 行）
+### `server/download/download-cache.js`（57 行）
 
-**职责**：简单的 TTL 缓存，支持 `get`、`set`、`wrap`。
+**职责**：TTL + LRU 缓存，支持 `get`、`set`、`wrap`。
 
 **维护建议**：
-- **`wrap` 缓存 Promise**：`this.set(key, promise)` 存储的是 Promise 而非值。如果 Promise reject，缓存的 rejected Promise 会在 TTL 内一直返回 rejection。建议在 Promise reject 时删除缓存项。
-- **无最大条目数**：`entries` Map 无限增长。长时间运行会积累大量缓存。建议加 LRU 淘汰或最大条目数。
-- **无清理定时器**：过期条目只在 `get` 时被惰性删除。如果某些 key 不再被访问，对应的缓存项永远不会被清除。建议加定期清理。
+- **LRU 淘汰（2026-07-28 落地）**：200 条硬上限，`get` 时刷新热度，Map 插入序即 LRU 序（有测试覆盖）。
+- **不缓存 rejection（2026-07-28 修复）**：`wrap` 缓存的 Promise reject 后立即驱逐该 key，下次调用重试 loader。此前 rejected Promise 会在整个 TTL 内反复返回同一个错误。
 
 ### `server/download/adapters/core-adapter.js`（145 行）
 
@@ -378,7 +401,32 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 - **`resolveFile` 的 fallback**：如果 `fileId` 不匹配，返回第一个文件。这可能导致安装错误的版本。建议在找不到匹配时抛异常。
 - **`listFiles` 的缓存**：通过 `this.cache.wrap` 缓存版本列表。但 `DeployManager.getVersionList` 内部也有缓存（如 `ForgeParser` 的 10 分钟缓存）。双层缓存不是问题，但需注意一致性。
 
-### `server/download/adapters/modrinth-adapter.js`（187 行）
+### `server/download/adapters/spiget-adapter.js`（161 行，2026-07-28 新增）
+
+**职责**：SpigotMC 插件仓库（Spiget API v2，免 key）。仅 Plugins。
+
+**维护建议**：
+- **下载必须用 `/download/proxy`**：普通 `/download` 端点 302 到 spigotmc.org 后被 Cloudflare 403（实测）。proxy 端点有速率限制，单用户本地工具够用。
+- **premium/external 资源被过滤**：无法经 API 下载，避免死安装。
+- **文件名取自资源名**：`{插件名}-{版本}.jar`，`listFiles` 会额外拉一次资源详情（有缓存）。
+
+### `server/download/adapters/hangar-adapter.js`（148 行，2026-07-28 新增）
+
+**职责**：PaperMC Hangar 插件仓库（公开读 API，免 key）。仅 Plugins。
+
+**维护建议**：
+- **只装 Hangar CDN 直链**：`downloads[platform].downloadUrl` 为空（外部托管，如 GitHub 发布页）的版本返回 null 被过滤——外部 URL 指向 HTML 页面而非 jar。
+- **平台优选 PAPER**：`normalizeVersion` 优先取 PAPER 下载，其次任意直链平台。
+
+### `server/download/adapters/curseforge-adapter.js`（158 行，2026-07-28 新增）
+
+**职责**：CurseForge 官方 API v1。需要 `download.curseForgeApiKey`（或 `CURSEFORGE_API_KEY` 环境变量），无 key 自动 disabled。
+
+**维护建议**：
+- **未经实网验证**：没有可用 key，代码按官方文档编写（gameId=432，classId 6=Mods/5=Bukkit Plugins）。首次配 key 使用后如遇问题优先检查 classId 与 modLoaderType 过滤。
+- **distribution 受限文件被过滤**：`downloadUrl` 为 null 的文件无法经 API 下载。
+
+### `server/download/adapters/modrinth-adapter.js`（186 行）
 
 **职责**：Modrinth API v2 适配器，支持搜索、项目详情、版本文件列表。
 
@@ -394,11 +442,12 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ## 后端：REST API 路由
 
-### `server/routes/api.js`（354 行）
+### `server/routes/api.js`（423 行）
 
-**职责**：Express REST API 路由，提供配置管理、服务器状态、Java 检测、工作区文件列表、Agent 工具/提示词管理、下载搜索/安装、游戏内记忆归档等接口。
+**职责**：Express REST API 路由，提供配置管理、服务器状态、Java 检测、工作区文件列表、Agent 工具/提示词管理、下载搜索/安装、游戏内记忆归档、备份管理、定时任务等接口。
 
 **维护建议**：
+- **备份与定时任务路由（2026-07-28 新增）**：`/backups`（GET/POST + `/:name/restore` + DELETE）与 `/scheduler/tasks`（GET/POST + `/:id/toggle` + DELETE），分别委托 `backupManager` 与 `schedulerManager`，路由层只做错误码映射。
 - **`POST /config` 的 `ui` 分支（2026-07-27 新增）**：支持保存 `ui.avatarEmoji`（emoji 头像）。`config.ui` 不存在时自动创建。
 - **`POST /config` 直接修改内存中的 config 对象**：修改后调用 `agentCore.reinit()` 使新配置生效。但其他 Manager（如 `serverManager`、`terminalManager`）持有的 config 引用是否共享同一对象？如果 `loadConfig()` 返回的是 deepMerge 的新对象，各 Manager 可能持有不同副本。需确认——在 `index.js` 中，config 对象被传给所有 Manager，它们持有同一引用，所以 `api.js` 修改 `config.ai.apiKey` 会被所有 Manager 看到。可以工作。
 - **`POST /config` 写入 `config.local.json`**：`JSON.stringify(config, null, 2)` 序列化整个 config 对象。但 config 对象可能被运行时添加了额外属性（如 `mc.version`、`mc.coreType` 在 deploy 时添加）。这些动态属性也会被写入文件，可能导致配置文件膨胀。
@@ -414,7 +463,7 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ### 前端：React SPA
 
-### `client/src/App.jsx`（715 行）
+### `client/src/App.jsx`（748 行）
 
 **职责**：应用主组件（shell），管理 Socket.IO 状态中枢、sidebar 导航、页面路由。所有页面组件已提取到独立文件，通过 props-down 模式接收数据。
 
@@ -469,7 +518,7 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ### `client/src/components/` 目录结构
 
-已按功能域拆分为 8 个子目录：
+已按功能域拆分为 9 个子目录：
 
 | 目录 | 包含组件 | 职责 |
 |---|---|---|
@@ -478,9 +527,10 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 | `console/` | ServerConsolePage, ConsoleLine, InfoTile, ServerActionButton | 服务器终端、控制、状态面板 |
 | `download/` | DownloadCenterPage, DownloadDetailsPanel, DownloadFilterButton, DownloadResultItem, DetailStat, ResourceIcon, SourceBadge | 下载中心（搜索、筛选、文件详情、安装） |
 | `resource/` | ResourcePage, ResourceCard | Mods/Plugins 资源管理列表 |
+| `server/` | BackupPage, SchedulerPage | 备份管理、定时任务（2026-07-28 新增，均懒加载） |
 | `settings/` | ApiSettingsModal | API 设置中心弹窗（2026-07-27 新增）：emoji 头像选择 + AI Base URL/Model/API Key，高斯模糊背景，右下角保存 |
 | `setup/` | BasicSetupPage, SetupRow, ToggleSwitch | 服务器基础设置（核心、Java、游戏模式等；AI 配置已迁入 settings/） |
-| `ui/` | PageShell, Avatar, SidebarControls | 通用页面壳与侧栏控件 |
+| `ui/` | PageShell, Avatar, SidebarControls, ErrorBoundary | 通用页面壳、侧栏控件与全局错误边界 |
 
 ### `client/src/styles/index.css`
 
@@ -566,13 +616,14 @@ chat-monitor.js:
 
 ### 3. 前端组件拆分（已完成）
 
-`App.jsx` 已从 2838 行拆分（当前 715 行，含侧栏拖拽与 API 设置中心入口逻辑），页面域已提取到独立目录。当前结构：
+`App.jsx` 已从 2838 行拆分（当前 748 行，含侧栏拖拽与 API 设置中心入口逻辑），页面域已提取到独立目录。当前结构：
 - `components/agent/` → AgentStreamPage
 - `components/chat/` → AgentChatPage + 6 个子组件/工具
 - `components/console/` → ServerConsolePage + 3 个子组件
 - `components/download/` → DownloadCenterPage + 6 个子组件
 - `components/resource/` → ResourcePage + ResourceCard
 - `components/settings/` → ApiSettingsModal（2026-07-27 新增）
+- `components/server/` → BackupPage + SchedulerPage（2026-07-28 新增）
 - `components/setup/` → BasicSetupPage + SetupRow + ToggleSwitch
 - `components/ui/` → PageShell + Avatar + SidebarControls
 - `hooks/` → useSocket, useDownloadQueue, useAgentStream
@@ -592,9 +643,11 @@ App.jsx 保留 App 层级的固有职责（state 中枢、Socket 总注册、sid
 
 ### 6. 测试（2026-07-28 起已有基建）
 
-已引入 Vitest（根目录 `npm test`），现有 30 个用例位于 `server/__tests__/`：
-- `file-guard.test.js`：路径校验（工作区逃逸、屏蔽目录/文件、写入限制、列表过滤）
-- `rules.test.js`：黑名单词边界匹配、OP 等级规则、未知命令默认 OP2+
-- `terminal-manager.test.js`：环形缓冲顺序/回绕/淘汰、监听器、清理与销毁
+已引入 Vitest（根目录 `npm test`），现有 49 个用例位于 `server/__tests__/`：
+- `file-guard.test.js`（10）：路径校验（工作区逃逸、屏蔽目录/文件、写入限制、列表过滤）
+- `rules.test.js`（11）：黑名单词边界匹配、OP 等级规则、未知命令默认 OP2+
+- `terminal-manager.test.js`（9）：环形缓冲顺序/回绕/淘汰、监听器、清理与销毁
+- `download-cache.test.js`（7）：TTL 过期、LRU 淘汰、in-flight 复用、rejection 不缓存、队列上限与活跃项保护
+- `backup-scheduler.test.js`（12）：备份路径穿越拦截、恢复安全副本、运行时拒绝恢复、任务校验与 nextRunAt 计算
 
 后续优先补充：`AgentCore` 的工具调用循环、`IngameMemoryStore` 读写与隐私鉴权、`ChatMonitor` 的 `chatRegex`/`pmRegex` 解析。

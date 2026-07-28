@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const SourceRegistry = require('../sources/source-registry');
 const { CORE_TYPES } = require('../sources/core-types');
+const { persistConfig } = require('../utils/config-store');
 
 class DeployManager extends EventEmitter {
   constructor(config, javaManager) {
@@ -44,6 +45,16 @@ class DeployManager extends EventEmitter {
     const steps = [];
 
     try {
+      // Forge publishes an installer jar, not a runnable server jar. The
+      // installer must run once to produce a libraries-based launch layout
+      // (run.bat/run.sh) that this launcher cannot start yet, so fail fast
+      // with actionable guidance instead of deploying a broken jar.
+      if (coreType === 'forge') {
+        const msg = 'Forge 暂不支持一键部署：官方发布的是安装器而非服务端。请手动下载 Forge installer 运行 --installServer，或改用 Fabric。';
+        this.emit('deploy:error', { error: msg });
+        return { success: false, error: msg };
+      }
+
       // Step 1: check or download Java.
       this.emit('deploy:step', { step: 'java', message: '检查 Java 环境...' });
       const requiredJava = this.javaManager.getRequiredJavaVersion(version);
@@ -95,9 +106,15 @@ class DeployManager extends EventEmitter {
       this.writeEula();
       steps.push({ name: 'eula' });
 
-      // Step 6: update the configured Minecraft version.
+      // Step 6: update and persist the configured Minecraft version.
       this.config.mc.version = version;
       this.config.mc.coreType = coreType;
+      try {
+        persistConfig(this.config);
+      } catch (persistErr) {
+        // Non-fatal: the in-memory config is already updated for this run.
+        console.error('[DeployManager] Failed to persist config:', persistErr.message);
+      }
 
       const result = {
         success: true,

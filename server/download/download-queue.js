@@ -3,6 +3,10 @@
  */
 const { EventEmitter } = require('events');
 
+// Hard cap on retained queue items. The oldest finished items (complete or
+// error) are trimmed first; active items are never evicted.
+const MAX_ITEMS = 100;
+
 class DownloadQueue extends EventEmitter {
   constructor() {
     super();
@@ -19,9 +23,30 @@ class DownloadQueue extends EventEmitter {
       ...meta,
     };
     this.items.unshift(item);
+    this._trim();
     this.emit('queue', this.list());
     this.emit('queued', item);
     return item;
+  }
+
+  /**
+   * Drop the oldest finished items when the list grows past MAX_ITEMS.
+   * Items are stored newest-first, so iterate from the tail.
+   */
+  _trim() {
+    if (this.items.length <= MAX_ITEMS) return;
+    let excess = this.items.length - MAX_ITEMS;
+    const keep = [];
+    for (let i = this.items.length - 1; i >= 0; i -= 1) {
+      const item = this.items[i];
+      const finished = item.status === 'complete' || item.status === 'error';
+      if (finished && excess > 0) {
+        excess -= 1;
+        continue;
+      }
+      keep.unshift(item);
+    }
+    this.items = keep;
   }
 
   update(id, patch) {

@@ -9,33 +9,9 @@ const DownloadCache = require('./download-cache');
 const DownloadQueue = require('./download-queue');
 const ModrinthAdapter = require('./adapters/modrinth-adapter');
 const CoreAdapter = require('./adapters/core-adapter');
-
-class DisabledAdapter {
-  constructor(id, name, reason, supports = []) {
-    this.id = id;
-    this.name = name;
-    this.reason = reason;
-    this.supports = supports;
-  }
-
-  get enabled() {
-    return false;
-  }
-
-  sourceInfo() {
-    return {
-      id: this.id,
-      name: this.name,
-      enabled: false,
-      reason: this.reason,
-      supports: this.supports,
-    };
-  }
-
-  async search() {
-    return [];
-  }
-}
+const SpigetAdapter = require('./adapters/spiget-adapter');
+const HangarAdapter = require('./adapters/hangar-adapter');
+const CurseForgeAdapter = require('./adapters/curseforge-adapter');
 
 class DownloadService {
   constructor({ config, modManager, pluginManager, deployManager }) {
@@ -47,11 +23,36 @@ class DownloadService {
     this.queue = new DownloadQueue();
     this.adapters = new Map();
 
+    // Concurrency limit for installs (config.download.maxConcurrentDownloads).
+    // Excess installs wait until a slot frees up.
+    this.maxConcurrentInstalls = Math.max(1, Number(config.download?.maxConcurrentDownloads) || 2);
+    this.activeInstalls = 0;
+    this.installWaiters = [];
+
     this.register(new ModrinthAdapter(config.download || {}, this.cache));
     this.register(new CoreAdapter(deployManager, this.cache));
-    this.register(new DisabledAdapter('curseforge', 'CurseForge', 'CurseForge API key is not configured.', ['Mods', 'Plugins']));
-    this.register(new DisabledAdapter('hangar', 'Hangar', 'Hangar integration is not enabled in this build yet.', ['Plugins']));
-    this.register(new DisabledAdapter('spiget', 'Spiget', 'Spigot browsing is planned as a best-effort source.', ['Plugins']));
+    this.register(new SpigetAdapter(config.download || {}, this.cache));
+    this.register(new HangarAdapter(config.download || {}, this.cache));
+    this.register(new CurseForgeAdapter(config.download || {}, this.cache));
+  }
+
+  _acquireInstallSlot() {
+    if (this.activeInstalls < this.maxConcurrentInstalls) {
+      this.activeInstalls += 1;
+      return Promise.resolve();
+    }
+    return new Promise(resolve => {
+      this.installWaiters.push(() => {
+        this.activeInstalls += 1;
+        resolve();
+      });
+    });
+  }
+
+  _releaseInstallSlot() {
+    this.activeInstalls -= 1;
+    const next = this.installWaiters.shift();
+    if (next) next();
   }
 
   register(adapter) {
@@ -111,6 +112,8 @@ class DownloadService {
       target: this.targetFor(type),
     });
 
+    // Wait for a free install slot; excess installs stay 'queued'.
+    await this._acquireInstallSlot();
     try {
       this.queue.update(queueItem.id, { status: 'running', progress: 5 });
 
@@ -139,6 +142,8 @@ class DownloadService {
         error: err.message,
         queueItem: this.queue.items.find(item => item.id === queueItem.id),
       };
+    } finally {
+      this._releaseInstallSlot();
     }
   }
 

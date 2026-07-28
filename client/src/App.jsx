@@ -7,6 +7,7 @@ import useDownloadQueue from './hooks/useDownloadQueue.js';
 import useAgentStream from './hooks/useAgentStream.js';
 import {
   Bot,
+  DatabaseBackup,
   Download,
   MessageCircle,
   Package,
@@ -17,6 +18,7 @@ import {
   Settings,
   SlidersHorizontal,
   Terminal,
+  Timer,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -38,6 +40,8 @@ const ServerConsolePage = lazy(() => import('./components/console/ServerConsoleP
 const ResourcePage = lazy(() => import('./components/resource/ResourcePage.jsx'));
 const BasicSetupPage = lazy(() => import('./components/setup/BasicSetupPage.jsx'));
 const DownloadCenterPage = lazy(() => import('./components/download/DownloadCenterPage.jsx'));
+const BackupPage = lazy(() => import('./components/server/BackupPage.jsx'));
+const SchedulerPage = lazy(() => import('./components/server/SchedulerPage.jsx'));
 
 function PageLoading() {
   return (
@@ -562,6 +566,12 @@ export default function App() {
               <SidebarButton activeClass={activeNav('server-plugins')} onClick={() => setPage('server-plugins')} icon={Package} count={resourceCountLabel(plugins)}>
                 Plugins
               </SidebarButton>
+              <SidebarButton activeClass={activeNav('server-backups')} onClick={() => setPage('server-backups')} icon={DatabaseBackup}>
+                Backups
+              </SidebarButton>
+              <SidebarButton activeClass={activeNav('server-scheduler')} onClick={() => setPage('server-scheduler')} icon={Timer}>
+                Tasks
+              </SidebarButton>
               <SidebarButton activeClass={activeNav('server-setup')} onClick={() => setPage('server-setup')} icon={Settings}>
                 Server Basic Setup
               </SidebarButton>
@@ -689,6 +699,14 @@ export default function App() {
               loading={pluginsLoading}
               emit={emit}
             />
+          )}
+
+          {page === 'server-backups' && (
+            <BackupPage serverStatus={serverStatus} />
+          )}
+
+          {page === 'server-scheduler' && (
+            <SchedulerPage />
           )}
 
           {page === 'server-setup' && (

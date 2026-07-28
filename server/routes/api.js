@@ -6,6 +6,7 @@
  */
 const express = require('express');
 const path = require('path');
+const { persistConfig } = require('../utils/config-store');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const { getAdminPrompt, getPlayerPrompt } = require('../agent/prompts');
@@ -26,9 +27,79 @@ module.exports = function ({
   downloadService: providedDownloadService,
   coreDetector,
   pluginAutoDeployer,
+  backupManager,
+  schedulerManager,
 }) {
   const router = express.Router();
   const downloadService = providedDownloadService || new DownloadService({ config, deployManager, modManager, pluginManager });
+
+  // --- Backups ---
+  router.get('/backups', (req, res) => {
+    try {
+      res.json({ success: true, backups: backupManager.list() });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/backups', async (req, res) => {
+    try {
+      const result = await backupManager.create(req.body?.worldName);
+      res.status(result.success ? 200 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/backups/:name/restore', (req, res) => {
+    try {
+      const result = backupManager.restore(req.params.name);
+      res.status(result.success ? 200 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.delete('/backups/:name', (req, res) => {
+    try {
+      const result = backupManager.delete(req.params.name);
+      res.status(result.success ? 200 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --- Scheduled tasks ---
+  router.get('/scheduler/tasks', (req, res) => {
+    res.json({ success: true, tasks: schedulerManager.list() });
+  });
+
+  router.post('/scheduler/tasks', (req, res) => {
+    try {
+      const result = schedulerManager.create(req.body || {});
+      res.status(result.success ? 200 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/scheduler/tasks/:id/toggle', (req, res) => {
+    try {
+      const result = schedulerManager.setEnabled(req.params.id, req.body?.enabled);
+      res.status(result.success ? 200 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.delete('/scheduler/tasks/:id', (req, res) => {
+    try {
+      const result = schedulerManager.delete(req.params.id);
+      res.status(result.success ? 200 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
 
   router.post('/server/archive-memory', (req, res) => {
     try {
@@ -83,8 +154,7 @@ module.exports = function ({
       }
 
       // Persist to config.local.json.
-      const localPath = path.join(process.cwd(), 'config.local.json');
-      fs.writeFileSync(localPath, JSON.stringify(config, null, 2), 'utf-8');
+      persistConfig(config);
 
       // Reinitialize the Agent so the new API key takes effect.
       if (agentCore) {
@@ -149,8 +219,7 @@ module.exports = function ({
       if (typeof admin === 'string') config.prompts.admin = admin;
       if (typeof player === 'string') config.prompts.player = player;
 
-      const localPath = path.join(process.cwd(), 'config.local.json');
-      fs.writeFileSync(localPath, JSON.stringify(config, null, 2), 'utf-8');
+      persistConfig(config);
 
       console.log('[API] Prompts 已保存');
       res.json({ success: true });
