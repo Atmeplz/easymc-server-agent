@@ -43,10 +43,8 @@ module.exports = {
     approvalTimeout: 30000,
     maxToolRounds: 50,
     logAllInteractions: true,
-    blockedCommands: [
-      'op', 'deop', 'ban', 'pardon',
-      'stop', 'whitelist off', 'reload',
-    ],
+    // Note: the player command blacklist lives in permissions/rules.js
+    // (PLAYER_BLACKLIST) as the single source of truth.
     chatRegex: '^<(\\w{1,16})>\\s+(.+)',
     ingameMemoryDir: './mc-server/ingame_memory',
     privateMessageCommand: '/agentpm',
@@ -80,13 +78,8 @@ module.exports = {
   java: {
     runtimeDir: './java-runtime',
     customPath: '',
-    versionMap: {
-      '26.1+': 25,
-      '1.20.5-1.21.11': 21,
-      '1.18-1.20.4': 17,
-      '1.17-1.17.1': 17,
-      '1.16.5-': 8,
-    },
+    // Note: the MC-version → Java-version mapping lives in
+    // managers/java-manager.js (MC_JAVA_MAP) as the single source of truth.
     adoptiumApiBase: 'https://api.adoptium.net/v3',
   },
 };

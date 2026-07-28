@@ -1,13 +1,10 @@
 /*
  * AI maintenance note: Keep all code comments in English.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import useSocket from './hooks/useSocket.js';
 import useDownloadQueue from './hooks/useDownloadQueue.js';
 import useAgentStream from './hooks/useAgentStream.js';
-import AgentStreamPage from './components/agent/AgentStreamPage.jsx';
-import AgentToolsPage from './components/agent/AgentToolsPage.jsx';
-import AgentPromptsPage from './components/agent/AgentPromptsPage.jsx';
 import {
   Bot,
   Download,
@@ -28,13 +25,27 @@ import { parseJvmMemory } from './utils/format.js';
 import { resourceCountLabel } from './utils/download.js';
 import { WELCOME_MESSAGES } from './constants/app.js';
 import { SidebarLabel, SidebarButton, ThemeToggleButton, ConsoleStatusText } from './components/ui/SidebarControls.jsx';
+import ErrorBoundary from './components/ui/ErrorBoundary.jsx';
 import ApiSettingsModal from './components/settings/ApiSettingsModal.jsx';
 import { randomAvatarEmoji } from './constants/avatars.js';
 import AgentChatPage from './components/chat/AgentChatPage.jsx';
-import ServerConsolePage from './components/console/ServerConsolePage.jsx';
-import ResourcePage from './components/resource/ResourcePage.jsx';
-import BasicSetupPage from './components/setup/BasicSetupPage.jsx';
-import DownloadCenterPage from './components/download/DownloadCenterPage.jsx';
+
+// Non-default pages are code-split and loaded on demand.
+const AgentStreamPage = lazy(() => import('./components/agent/AgentStreamPage.jsx'));
+const AgentToolsPage = lazy(() => import('./components/agent/AgentToolsPage.jsx'));
+const AgentPromptsPage = lazy(() => import('./components/agent/AgentPromptsPage.jsx'));
+const ServerConsolePage = lazy(() => import('./components/console/ServerConsolePage.jsx'));
+const ResourcePage = lazy(() => import('./components/resource/ResourcePage.jsx'));
+const BasicSetupPage = lazy(() => import('./components/setup/BasicSetupPage.jsx'));
+const DownloadCenterPage = lazy(() => import('./components/download/DownloadCenterPage.jsx'));
+
+function PageLoading() {
+  return (
+    <div className="h-full flex items-center justify-center text-sm text-md-outline">
+      加载中…
+    </div>
+  );
+}
 
 
 const SIDEBAR_MIN_WIDTH = 200;
@@ -597,6 +608,8 @@ export default function App() {
         </div>
 
         <main className="flex-1 min-w-0 overflow-hidden">
+          <ErrorBoundary>
+            <Suspense fallback={<PageLoading />}>
           {page === 'agent-chat' && (
             <AgentChatPage
               welcomeMessage={currentWelcome}
@@ -690,6 +703,8 @@ export default function App() {
               saveSetup={saveSetup}
             />
           )}
+            </Suspense>
+          </ErrorBoundary>
         </main>
 
         <ApiSettingsModal

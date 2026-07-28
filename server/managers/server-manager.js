@@ -11,9 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const iconv = require('iconv-lite');
 const IngameMemoryStore = require('../agent/ingame-memory-store');
-
-// Standard ANSI escape sequence regex.
-const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+const { ANSI_REGEX } = require('../utils/ansi');
 
 // JVM flags that pin the server's console I/O to UTF-8 regardless of the
 // OS locale or Java version, so the agent always knows what it is decoding.

@@ -8,7 +8,8 @@
     "server": "node server/index.js",
     "dev": "concurrently \"npm run server\" \"cd client && npm run dev\"",
     "build": "cd client && npm run build",
-    "postinstall": "cd client && npm install"
+    "postinstall": "cd client && npm install",
+    "test": "vitest run"
   },
   "keywords": [
     "minecraft",
@@ -34,7 +35,8 @@
     "toml": "^3.0.0"
   },
   "devDependencies": {
-    "concurrently": "^9.0.0"
+    "concurrently": "^9.0.0",
+    "vitest": "^4.1.10"
   },
   "engines": {
     "node": ">=18.0.0"

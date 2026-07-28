@@ -12,7 +12,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const SourceRegistry = require('../sources/source-registry');
-const MirrorDetector = require('../sources/mirror-detector');
+const { CORE_TYPES } = require('../sources/core-types');
 
 class DeployManager extends EventEmitter {
   constructor(config, javaManager) {
@@ -21,20 +21,13 @@ class DeployManager extends EventEmitter {
     this.javaManager = javaManager;
     this.serverDir = path.resolve(config.mc.serverDir);
     this.sourceRegistry = new SourceRegistry();
-    this.mirrorDetector = new MirrorDetector();
   }
 
   /**
    * Get supported core types.
    */
   getCoreTypes() {
-    return [
-      { id: 'vanilla', name: 'Vanilla 原版', desc: 'Mojang 官方原版服务端' },
-      { id: 'paper', name: 'Paper', desc: '高性能 Paper 服务端（兼容 Spigot 插件）' },
-      { id: 'purpur', name: 'Purpur', desc: 'Paper 的增强分支，更多配置选项' },
-      { id: 'fabric', name: 'Fabric', desc: '轻量模组加载器' },
-      { id: 'forge', name: 'Forge', desc: '老牌模组加载器，生态最大' },
-    ];
+    return CORE_TYPES.map(({ id, name, desc }) => ({ id, name, desc }));
   }
 
   /**

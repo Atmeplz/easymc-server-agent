@@ -51,18 +51,18 @@ const PLAYER_BLACKLIST = new Set([
 
 /**
  * Check whether a command string matches a blacklist entry.
- * Exact commands are matched exactly. Multi-word entries such as
- * 'whitelist off' are matched by comparing the first N words of the
- * input command, where N is the number of words in the entry.
+ * Entries are matched word-by-word against the beginning of the command:
+ * a single-word entry ('op') matches any command whose first word equals it
+ * ('op Steve'), and a multi-word entry ('whitelist off') matches only when
+ * the command starts with those exact words.
  */
 function isBlacklisted(command) {
-  const normalized = command.trim().toLowerCase();
+  const words = command.trim().toLowerCase().split(/\s+/);
   for (const entry of PLAYER_BLACKLIST) {
-    if (entry === normalized) return true;
     const entryWords = entry.split(' ');
-    if (entryWords.length > 1) {
-      const inputWords = normalized.split(' ').slice(0, entryWords.length);
-      if (inputWords.join(' ') === entry) return true;
+    if (words.length >= entryWords.length
+        && words.slice(0, entryWords.length).join(' ') === entry) {
+      return true;
     }
   }
   return false;

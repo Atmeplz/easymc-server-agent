@@ -4,7 +4,7 @@
 const OpenAI = require('openai');
 const { getToolDefinitions, executeTool } = require('./tools');
 const { getAdminPrompt, getPlayerPrompt } = require('./prompts');
-const { checkPermission, PLAYER_BLACKLIST } = require('../permissions/rules');
+const { checkPermission, isBlacklisted } = require('../permissions/rules');
 
 class AgentInterruptedError extends Error {
   constructor() {
@@ -260,9 +260,10 @@ class AgentCore {
             // --- Permission checks for execute_mc_command ---
             if (funcName === 'execute_mc_command') {
               const cmd = (funcArgs.command || '').replace(/^\/+/, '');
-              const cmdBase = cmd.split(' ')[0];
 
-              if (PLAYER_BLACKLIST.includes(cmdBase)) {
+              // The blacklist is always denied, including prefix entries
+              // such as 'whitelist off'.
+              if (isBlacklisted(cmd)) {
                 messages.push({
                   role: 'tool',
                   tool_call_id: toolCall.id,

@@ -13,9 +13,7 @@
  * - Duplicate-request guard via a processing Map.
  */
 const PermissionManager = require('../permissions/permission-manager');
-
-// Standard ANSI escape sequence used for colors and cursor control.
-const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+const { ANSI_REGEX } = require('../utils/ansi');
 
 class ChatMonitor {
   constructor(terminalManager, agentCore, config, serverDir, serverManager) {

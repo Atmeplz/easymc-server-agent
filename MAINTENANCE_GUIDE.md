@@ -277,10 +277,10 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 
 ### `server/permissions/rules.js`（89 行）
 
-**职责**：定义命令权限等级规则和玩家黑名单。
+**职责**：定义命令权限等级规则和玩家黑名单（唯一数据源）。
 
 **维护建议**：
-- **`PLAYER_BLACKLIST` 与 `config.agent.blockedCommands` 重复**：见 `config.js` 建议。应统一到一处。
+- **`isBlacklisted` 按词边界匹配（2026-07-28 修复）**：单词条目（`'op'`）匹配命令首词（`op Steve` 也拦截），多词条目（`'whitelist off'`）要求开头逐词一致。此前单词条目只做全串相等匹配，`op Steve` 会绕过黑名单落入"未知命令 OP2+"分支，构成 OP2 玩家提权漏洞。
 - **未匹配命令默认要求 OP 2+**：这是一个安全默认值，好。但可能导致一些安全的命令（如 `seed`）被误拒。`seed` 已在 QUERY 规则中，没问题。但新命令出现时可能被误拒。
 
 ### `server/permissions/permission-manager.js`（117 行）
@@ -309,15 +309,9 @@ EasyMC Server Agent 是一个本地运行的 Minecraft 服务器管理工具，�
 - **Fabric URL 构造**：拼接 loader 和 installer 版本。如果 Fabric API 返回空数组（无稳定版本），`latestLoader` 为 `undefined`，URL 会包含 `undefined`。需加空值检查。
 - **Forge 返回 installer jar**：`forge-{version}-installer.jar` 是安装器，不是服务端 jar。部署后需要运行安装器才能获得服务端。但 `deploy-manager.js` 的 `deploy()` 直接下载 jar 到 `server.jar` 位置，对 Forge 来说这是安装器而非服务端。这是一个已知的功能缺陷。
 
-### `server/sources/mirror-detector.js`（104 行）
+### `server/sources/mirror-detector.js`（已于 2026-07-28 删除）
 
-**职责**：检测各下载源（Mojang、Purpur、Fabric、Forge、BMCLAPI）的可用性和延迟。
-
-**维护建议**：
-- **未被实际使用**：`MirrorDetector` 在 `deploy-manager.js` 构造函数中实例化，但 `deploy()` 方法中没有调用 `getBestSource` 或 `detectAvailableSources`。可能是预留功能。建议要么实现镜像选择逻辑，要么移除以减少代码量。
-- **BMCLAPI 镜像未实际集成**：`SOURCES` 中列出了 BMCLAPI（中国镜像），但没有实现将官方 URL 转换为 BMCLAPI URL 的逻辑。
-- **缓存 5 分钟**：合理的时间窗口。
-- **`detectAvailableSources` 对每个源发 GET 请求**：只检查根路径返回 2xx-3xx。某些 API 根路径可能返回 404 但实际功能正常。建议改为检查具体的 API 端点。
+经验证为死代码：仅在 `deploy-manager.js` 构造函数中被实例化，`getBestSource` / `detectAvailableSources` 从未被调用，BMCLAPI 镜像转换逻辑也未实现。已连同 deploy-manager 中的实例化一并移除；如需镜像选择功能，从 git 历史找回后需先实现官方 URL → 镜像 URL 的转换逻辑再接入 `deploy()`。
 
 ### `server/sources/paper-scraper.js`（79 行）
 
@@ -555,14 +549,16 @@ chat-monitor.js:
     → .easymc/plugins/*.jar → mc-server/plugins/*.jar
 ```
 
-### 1. 重复定义需统一
+### 1. 重复定义统一情况（2026-07-28 已处理）
 
-| 概念 | 定义位置 1 | 定义位置 2 |
-|---|---|---|
-| 玩家黑名单 | `config.js: agent.blockedCommands` | `rules.js: PLAYER_BLACKLIST` |
-| MC→Java 版本映射 | `java-manager.js: MC_JAVA_MAP` | `config.js: java.versionMap` |
-| ANSI 正则 | `chat-monitor.js: ANSI_REGEX` | `server-manager.js: ANSI_REGEX` |
-| 核心 类型列表 | `deploy-manager.js: getCoreTypes()` | `core-adapter.js: CORE_METADATA` |
+| 概念 | 现状 |
+|---|---|
+| 玩家黑名单 | ✅ 已统一：`permissions/rules.js` 的 `PLAYER_BLACKLIST` 为唯一数据源；`config.agent.blockedCommands` 是死配置（无任何消费方），已删除。同时修复两处 bug：`agent-core.js` 对 Set 误用 `.includes()` 导致玩家命令路径必抛 TypeError；`isBlacklisted` 单词条目只做全串匹配导致 `op Steve` 绕过黑名单（OP2 提权漏洞），现已改为按词边界匹配 |
+| MC→Java 版本映射 | ✅ 已统一：`java-manager.js` 的 `MC_JAVA_MAP` 为唯一数据源；`config.java.versionMap` 是死配置，已删除 |
+| ANSI 正则 | ✅ 已提取到共用模块 `server/utils/ansi.js`，`chat-monitor.js` 与 `server-manager.js` 均改为引用 |
+| 核心类型列表 | ✅ 已统一到 `server/sources/core-types.js`（单一数组含部署向导中文字段与下载中心英文字段），`deploy-manager.js` 和 `core-adapter.js` 均改为引用 |
+
+另：`sources/mirror-detector.js` 经验证为死代码（仅在 deploy-manager 构造函数实例化、无任何方法调用），已于 2026-07-28 删除；如需镜像选择功能可从 git 历史找回。
 
 ### 2. Plugin/Mod 代码重复
 
@@ -589,18 +585,16 @@ App.jsx 保留 App 层级的固有职责（state 中枢、Socket 总注册、sid
 
 后端 Socket.IO 事件处理器已通过 `handle()` 包装器统一捕获异步异常。需确认所有同步异常路径也已覆盖并 emit 错误事件。
 
-### 5. 前端缺少 ErrorBoundary
+### 5. 前端 ErrorBoundary 与代码分割（2026-07-28 已落地）
 
-任何组件抛异常会导致白屏。`KeyRound` 事件就是例子。建议：
-- 在 `main.jsx` 加全局 ErrorBoundary
-- 在每个懒加载组件外层加局部 ErrorBoundary
+- `components/ui/ErrorBoundary.jsx`：全局错误边界，`main.jsx` 包裹整个 App，App.jsx 的 `<main>` 内再包一层页面级边界，组件崩溃显示可重试的回退 UI 而非白屏。
+- 非默认页面（Stream/Tools/Prompts/Console/Resource/Setup/Download）已改为 `React.lazy` + `Suspense` 按需加载，主 bundle 从 287KB 降到 239KB；Chat 页保持直接引入以保证首屏速度。
 
-### 6. 测试缺失
+### 6. 测试（2026-07-28 起已有基建）
 
-项目没有任何测试文件。建议优先添加：
-- `FileGuard` 的路径校验测试（安全关键）
-- `checkPermission` 的权限规则测试（安全关键）
-- `TerminalManager` 的环形缓冲区测试（核心数据结构）
-- `AgentCore` 的工具调用循环测试（AI 核心）
-- `IngameMemoryStore` 的读写和隐私鉴权测试（安全关键）
-- `ChatMonitor` 的 `chatRegex` / `pmRegex` 解析测试（正确性关键）
+已引入 Vitest（根目录 `npm test`），现有 30 个用例位于 `server/__tests__/`：
+- `file-guard.test.js`：路径校验（工作区逃逸、屏蔽目录/文件、写入限制、列表过滤）
+- `rules.test.js`：黑名单词边界匹配、OP 等级规则、未知命令默认 OP2+
+- `terminal-manager.test.js`：环形缓冲顺序/回绕/淘汰、监听器、清理与销毁
+
+后续优先补充：`AgentCore` 的工具调用循环、`IngameMemoryStore` 读写与隐私鉴权、`ChatMonitor` 的 `chatRegex`/`pmRegex` 解析。

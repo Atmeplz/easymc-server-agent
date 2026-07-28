@@ -2,38 +2,17 @@
  * AI maintenance note: Keep all code comments in English.
  */
 
-const CORE_METADATA = {
-  vanilla: {
-    name: 'Vanilla',
-    summary: 'Official Mojang server jar.',
-    sourceName: 'Mojang',
-    loaders: ['Vanilla'],
-  },
-  paper: {
-    name: 'Paper',
-    summary: 'High-performance Bukkit-compatible server core.',
-    sourceName: 'PaperMC',
-    loaders: ['Paper', 'Bukkit', 'Spigot'],
-  },
-  purpur: {
-    name: 'Purpur',
-    summary: 'Paper fork with additional configuration and gameplay options.',
-    sourceName: 'Purpur',
-    loaders: ['Purpur', 'Paper', 'Bukkit'],
-  },
-  fabric: {
-    name: 'Fabric',
-    summary: 'Lightweight mod loader server.',
-    sourceName: 'Fabric',
-    loaders: ['Fabric'],
-  },
-  forge: {
-    name: 'Forge',
-    summary: 'Classic Minecraft mod loader server.',
-    sourceName: 'Forge',
-    loaders: ['Forge'],
-  },
-};
+const { CORE_TYPES, CORE_TYPE_MAP } = require('../../sources/core-types');
+
+// Download-center view of a canonical core type entry.
+function toMeta(entry) {
+  return {
+    name: entry.displayName,
+    summary: entry.summary,
+    sourceName: entry.sourceName,
+    loaders: entry.loaders,
+  };
+}
 
 class CoreAdapter {
   constructor(deployManager, cache) {
@@ -60,25 +39,26 @@ class CoreAdapter {
   async search({ query = '', type = 'All' } = {}) {
     if (type !== 'All' && type !== 'Server Core') return [];
     const normalizedQuery = query.trim().toLowerCase();
-    return Object.entries(CORE_METADATA)
-      .filter(([id, meta]) => {
+    return CORE_TYPES
+      .filter(entry => {
         if (!normalizedQuery) return true;
-        return id.includes(normalizedQuery)
-          || meta.name.toLowerCase().includes(normalizedQuery)
-          || meta.summary.toLowerCase().includes(normalizedQuery);
+        return entry.id.includes(normalizedQuery)
+          || entry.displayName.toLowerCase().includes(normalizedQuery)
+          || entry.summary.toLowerCase().includes(normalizedQuery);
       })
-      .map(([id, meta]) => this.normalizeCore(id, meta));
+      .map(entry => this.normalizeCore(entry.id, toMeta(entry)));
   }
 
   async getProject(coreType) {
-    const meta = CORE_METADATA[coreType];
-    if (!meta) throw new Error(`Unsupported core type: ${coreType}`);
-    return this.normalizeCore(coreType, meta);
+    const entry = CORE_TYPE_MAP[coreType];
+    if (!entry) throw new Error(`Unsupported core type: ${coreType}`);
+    return this.normalizeCore(coreType, toMeta(entry));
   }
 
   async listFiles(coreType) {
-    const meta = CORE_METADATA[coreType];
-    if (!meta) throw new Error(`Unsupported core type: ${coreType}`);
+    const entry = CORE_TYPE_MAP[coreType];
+    if (!entry) throw new Error(`Unsupported core type: ${coreType}`);
+    const meta = toMeta(entry);
 
     const versions = await this.cache.wrap(`core:versions:${coreType}`, () =>
       this.deployManager.getVersionList(coreType)
